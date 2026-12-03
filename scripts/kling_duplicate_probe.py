@@ -62,8 +62,15 @@ MODE = os.environ.get("KLING_PROBE_MODE", "video").strip().lower()
 IMAGE_PATH = "/v1/images/generations"
 VIDEO_PATH = "/v1/videos/text2video"
 
+# Image endpoint has its own enum; there is no kling-v4 on the API, even
+# though the console sells a pack called "4.0".
+VALID_IMAGE_MODELS = (
+    "kling-v1", "kling-v1-5", "kling-v2", "kling-v2-new", "kling-v2-1",
+    "kling-v3",
+)
+
 MODEL = os.environ.get(
-    "KLING_MODEL", "kling-v3" if MODE == "video" else "kling-v4"
+    "KLING_MODEL", "kling-v3" if MODE == "video" else "kling-v3"
 )
 
 # 720p is the floor; there is no 480p. std mode is the cheap tier.
@@ -200,6 +207,11 @@ def main() -> int:
         print(f"REFUSING: KLING_PROBE_MODE must be 'video' or 'image', got {MODE!r}")
         return 2
 
+    if MODE == "image" and MODEL not in VALID_IMAGE_MODELS:
+        print(f"REFUSING: KLING_MODEL={MODEL!r} is not an image model. "
+              f"Valid: {', '.join(VALID_IMAGE_MODELS)}")
+        return 2
+
     if MODE == "image":
         log("IMAGE MODE: testing the duplicate-id rule on the image endpoint.")
         log("Kling documents external_task_id uniqueness per ACCOUNT, so this")
@@ -240,8 +252,8 @@ def main() -> int:
             log("Nothing further will be sent. Fix the request and rerun.")
             if first.get("code") == 1203:
                 log("code 1203 means the model is unavailable to this account.")
-                log(f"Try another: KLING_MODEL=... with one of "
-                    f"{', '.join(sorted(VALID_MODELS))}")
+                pool = VALID_IMAGE_MODELS if MODE == "image" else sorted(VALID_MODELS)
+                log(f"Try another: KLING_MODEL=... with one of {', '.join(pool)}")
             return 1
 
         task_id = (first.get("data") or {}).get("task_id")
