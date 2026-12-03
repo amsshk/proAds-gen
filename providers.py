@@ -9,6 +9,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from models import GenerateRequest
+
 SUBMIT_TIMEOUT = httpx.Timeout(connect=10.0, read=100.0, write=30.0, pool=10.0)
 POLL_TIMEOUT = httpx.Timeout(30.0)
 
@@ -46,7 +48,7 @@ class KlingClient:
             "Content-Type": "application/json",
         }
 
-    async def submit(self, req, external_task_id: str) -> str:
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
         body = {
             "model_name": os.environ.get("KLING_MODEL", "kling-v1-6"),
             "prompt": req.prompt,
@@ -129,7 +131,7 @@ class MiniMaxClient:
             "Content-Type": "application/json",
         }
 
-    async def submit(self, req, external_task_id: str) -> str:
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
         # external_task_id is not accepted by MiniMax. It is kept in our own
         # provider_submissions row and matched on reconcile by timestamp and
         # prompt, which is why MiniMax is QUERY_ONLY and escalates.

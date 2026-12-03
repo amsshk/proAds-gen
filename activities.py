@@ -21,6 +21,7 @@ from temporalio.exceptions import ApplicationError
 
 import db
 import runtime
+from models import GenerateRequest
 from providers import (
     DuplicateExternalId,
     ProviderRejected,
@@ -263,7 +264,9 @@ async def record_attempt(
 
 
 @activity.defn
-async def submit_generation(req, idem_key: str, submission_id: int) -> SubmitOutcome:
+async def submit_generation(
+    req: GenerateRequest, idem_key: str, submission_id: int
+) -> SubmitOutcome:
     """NEVER retried by Temporal. maximum_attempts=1."""
     client = client_for(req.provider)
     try:

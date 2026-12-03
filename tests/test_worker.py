@@ -10,6 +10,7 @@ import asyncio
 import os
 import sys
 import uuid
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("GENERATION_MODE", "fake")
@@ -22,9 +23,14 @@ from temporalio.worker import Worker
 import activities
 import db
 from client import derive_workflow_id, start_generation
-from workflows import GenerateRequest, GenerateVideoWorkflow
+from models import GenerateRequest
+from workflows import GenerateVideoWorkflow
 
 TASK_QUEUE = "generation-test"
+# Temporal retries a failed workflow task indefinitely. Without a timeout a
+# bug in the workflow hangs the suite instead of failing it, which is what
+# happened on the first real run.
+WF_TIMEOUT = timedelta(seconds=60)
 TOKEN = "11111111-2222-3333-4444-555555555555"
 RESULTS = []
 
@@ -60,6 +66,14 @@ async def row(sql, *a):
 
 
 async def main() -> int:
+    try:
+        return await asyncio.wait_for(_main(), timeout=420)
+    except asyncio.TimeoutError:
+        print("\nFAIL  suite timed out after 420s — a workflow is hanging")
+        return 1
+
+
+async def _main() -> int:
     env = await WorkflowEnvironment.start_local()
     seen: set[str] = set()
 
@@ -82,7 +96,8 @@ async def main() -> int:
                                   resolution="720p", aspect="16:9")
             wid = derive_workflow_id(req, TOKEN)
             handle = await env.client.start_workflow(
-                GenerateVideoWorkflow.run, req, id=wid, task_queue=TASK_QUEUE)
+                GenerateVideoWorkflow.run, req, id=wid, task_queue=TASK_QUEUE,
+                execution_timeout=WF_TIMEOUT)
             res = await handle.result()
             check("workflow completed", res.credits_charged == 45,
                   f"charged={res.credits_charged}")
@@ -127,7 +142,8 @@ async def main() -> int:
             w5 = derive_workflow_id(req5, TOKEN)
             try:
                 h = await env.client.start_workflow(
-                    GenerateVideoWorkflow.run, req5, id=w5, task_queue=TASK_QUEUE)
+                    GenerateVideoWorkflow.run, req5, id=w5, task_queue=TASK_QUEUE,
+                    execution_timeout=WF_TIMEOUT)
                 await h.result()
                 check("workflow failed as expected", False, "it succeeded")
             except WorkflowFailureError:
@@ -149,7 +165,8 @@ async def main() -> int:
             w6 = derive_workflow_id(req6, TOKEN)
             try:
                 h = await env.client.start_workflow(
-                    GenerateVideoWorkflow.run, req6, id=w6, task_queue=TASK_QUEUE)
+                    GenerateVideoWorkflow.run, req6, id=w6, task_queue=TASK_QUEUE,
+                    execution_timeout=WF_TIMEOUT)
                 await h.result()
                 check("workflow failed as expected", False, "it succeeded")
             except WorkflowFailureError:
@@ -178,7 +195,8 @@ async def main() -> int:
                                    resolution="720p", aspect="16:9")
             w7 = derive_workflow_id(req7, TOKEN)
             h = await env.client.start_workflow(
-                GenerateVideoWorkflow.run, req7, id=w7, task_queue=TASK_QUEUE)
+                GenerateVideoWorkflow.run, req7, id=w7, task_queue=TASK_QUEUE,
+                execution_timeout=WF_TIMEOUT)
             res7 = await h.result()
             c = fake_s3.client()
             check("upload succeeded after scripted failures",

@@ -38,7 +38,7 @@ class FakeProviderClient:
             self._p = FakeProvider(mode=mode, rejects_duplicate=rejects_dup)
         self._outputs: dict[str, str] = {}
 
-    async def submit(self, req, external_task_id: str) -> str:
+    async def submit(self, req, external_task_id: str) -> str:  # noqa: ANN001
         try:
             job_id = self._p.submit(external_task_id)
         except _FakeDup as e:

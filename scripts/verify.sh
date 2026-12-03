@@ -69,7 +69,7 @@ run () {
 run "1. database suite   (tests/test_suite.py)"  python3 tests/test_suite.py
 run "2. client suite     (tests/test_client.py)" python3 tests/test_client.py
 run "3. switch suite     (tests/test_switch.py)" python3 tests/test_switch.py
-run "4. worker under Temporal (tests/test_worker.py)" python3 tests/test_worker.py
+run "4. worker under Temporal (tests/test_worker.py)" timeout 480 python3 tests/test_worker.py
 
 echo
 echo "=============================================================="

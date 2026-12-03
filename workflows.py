@@ -14,7 +14,7 @@ The only place money logic lives. Six invariants, each marked where enforced:
 
 Determinism: all identifiers come from the workflow, never an activity.
 """
-from dataclasses import dataclass
+import asyncio
 from datetime import timedelta
 from enum import Enum
 
@@ -23,6 +23,7 @@ from temporalio.common import RetryPolicy
 from temporalio.exceptions import ActivityError, ApplicationError
 
 with workflow.unsafe.imports_passed_through():
+    from models import GenerateRequest, GenerateResult
     from activities import (
         HoldResult,
         ReconcileOutcome,
@@ -79,24 +80,6 @@ BASE_CREDITS_PER_5S = 45     # 720p, 5s
 MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
 RECONCILE_ROUNDS = 5
 RECONCILE_GAP = timedelta(seconds=30)
-
-
-@dataclass
-class GenerateRequest:
-    user_id: str
-    prompt: str
-    provider: str
-    seconds: int
-    resolution: str
-    aspect: str
-    image_url: str | None = None
-
-
-@dataclass
-class GenerateResult:
-    asset_url: str
-    credits_charged: int
-    provider_job_id: str
 
 
 NON_RETRYABLE = ["InsufficientCredits", "ProviderRejected", "ContentPolicy"]
@@ -295,7 +278,7 @@ class GenerateVideoWorkflow:
             if last.provider_job_id:
                 return last
             if i < RECONCILE_ROUNDS - 1:
-                await workflow.sleep(RECONCILE_GAP)
+                await asyncio.sleep(RECONCILE_GAP.total_seconds())
         return last
 
     async def _escalate(self, req: GenerateRequest, idem_key: str, reason: str):

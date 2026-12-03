@@ -23,7 +23,8 @@ try:
 except ImportError:                                   # pragma: no cover
     from temporalio.client import WorkflowAlreadyStartedError
 
-from workflows import GenerateRequest, GenerateVideoWorkflow
+from models import GenerateRequest
+from workflows import GenerateVideoWorkflow
 
 TASK_QUEUE = "generation"
 
