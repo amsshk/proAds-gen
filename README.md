@@ -1,4 +1,4 @@
-# proAds — generation backend
+# Quandale Dingle — generation backend
 
 Durable generation workflows on Temporal. Covers the money path: credit hold,
 provider submission, reconciliation of uncertain submissions, R2 storage, and
