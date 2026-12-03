@@ -53,10 +53,25 @@ Keep the secret out of shell history by reading it with hidden input:
 Refuses to run without the flag and credentials. Hard cap of two
 submissions; the constant is not configurable by environment on purpose.
 
-Cheapest settings: 720p standard mode, 5s, text-to-video, no image. Cost
-is roughly $0.19 to $0.42 per generation depending on the model the
-account has. Worst case two generations bill — under $1. If the duplicate
-is rejected, only one bills, which is the hoped-for result.
+## Model and cost
+
+Valid `model_name` values per Kling's text2video docs: `kling-v1`,
+`kling-v1-6`, `kling-v2-master`, `kling-v2-1-master`, `kling-v2-5-turbo`,
+`kling-v2-6`, `kling-v3`.
+
+`kling-v1-6` is still listed but returned code 1203 (model unavailable to
+the account) on a live attempt, so the script no longer defaults to it.
+
+Default is `kling-v3` at 3 seconds, because only v3 accepts a duration
+below 5 — v2 models are 5 or 10 only. At roughly $0.084 per second in
+std mode that is about $0.25 a generation, so two is about $0.50. If the
+duplicate is rejected, only one bills.
+
+Override with `KLING_MODEL=kling-v2-6` if v3 is not on the account; the
+script then requires a 5s duration and refuses an invalid combination
+before sending anything.
+
+720p is the floor in std mode. There is no 480p tier.
 
 If the FIRST submission fails, the script stops and sends nothing more.
 An inconclusive probe is better than a blind retry.

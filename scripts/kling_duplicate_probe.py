@@ -40,10 +40,25 @@ from datetime import datetime, timezone
 import httpx
 
 BASE = os.environ.get("KLING_BASE_URL", "https://api.klingai.com")
-MODEL = os.environ.get("KLING_MODEL", "kling-v1-6")
 
-# Cheapest settings Kling offers. 720p is the floor; there is no 480p.
-DURATION = os.environ.get("KLING_TEST_DURATION", "5")
+# Valid model_name values per Kling's text2video docs. kling-v1-6 is
+# still listed but a live attempt returned code 1203, so it is treated as
+# unavailable here. v3 is the default because only v3 accepts a 3s
+# duration, which makes it the cheapest possible probe.
+VALID_MODELS = {
+    "kling-v1": (5, 10),
+    "kling-v1-6": (5, 10),
+    "kling-v2-master": (5, 10),
+    "kling-v2-1-master": (5, 10),
+    "kling-v2-5-turbo": (5, 10),
+    "kling-v2-6": (5, 10),
+    "kling-v3": tuple(range(3, 16)),
+}
+MODEL = os.environ.get("KLING_MODEL", "kling-v3")
+
+# 720p is the floor; there is no 480p. std mode is the cheap tier.
+DURATION = os.environ.get("KLING_TEST_DURATION",
+                          "3" if MODEL == "kling-v3" else "5")
 PROMPT = "A plain white ceramic cup on a grey table, still camera."
 
 MAX_SUBMISSIONS = 2          # hard cap. Never raise this.
@@ -160,6 +175,16 @@ def main() -> int:
         print("REFUSING: pass --i-accept-the-charge. This calls a paid API.")
         return 2
 
+    if MODEL not in VALID_MODELS:
+        print(f"REFUSING: KLING_MODEL={MODEL!r} is not a known model. "
+              f"Valid: {', '.join(sorted(VALID_MODELS))}")
+        return 2
+    allowed = VALID_MODELS[MODEL]
+    if int(DURATION) not in allowed:
+        print(f"REFUSING: {MODEL} accepts durations {allowed}, "
+              f"not {DURATION}. v2 models are 5 or 10 only.")
+        return 2
+
     token = resolve_token()
     if not token:
         print("REFUSING: set KLING_ACCESS_KEY and KLING_SECRET_KEY, "
@@ -180,6 +205,10 @@ def main() -> int:
         if failed(first):
             log("RESULT: the FIRST submission failed. The probe is inconclusive.")
             log("Nothing further will be sent. Fix the request and rerun.")
+            if first.get("code") == 1203:
+                log("code 1203 means the model is unavailable to this account.")
+                log(f"Try another: KLING_MODEL=... with one of "
+                    f"{', '.join(sorted(VALID_MODELS))}")
             return 1
 
         task_id = (first.get("data") or {}).get("task_id")
