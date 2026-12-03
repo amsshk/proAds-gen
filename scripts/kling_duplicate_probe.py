@@ -53,6 +53,9 @@ VALID_MODELS = {
     "kling-v2-5-turbo": (5, 10),
     "kling-v2-6": (5, 10),
     "kling-v3": tuple(range(3, 16)),
+    # 4.0 family. A "Trial-Video-Flagship" pack covers only these two.
+    "kling-v4-flash": tuple(range(3, 21)),      # 720p std only
+    "kling-v4": tuple(range(3, 31)),
 }
 # Image mode answers the same question far more cheaply. Kling documents
 # external_task_id uniqueness as per-ACCOUNT, not per-endpoint, so a
@@ -69,13 +72,15 @@ VALID_IMAGE_MODELS = (
     "kling-v3",
 )
 
-MODEL = os.environ.get(
-    "KLING_MODEL", "kling-v3" if MODE == "video" else "kling-v3"
-)
+MODEL = os.environ.get("KLING_MODEL", "kling-v4-flash" if MODE == "video"
+                       else "kling-v3")
 
 # 720p is the floor; there is no 480p. std mode is the cheap tier.
-DURATION = os.environ.get("KLING_TEST_DURATION",
-                          "3" if MODEL == "kling-v3" else "5")
+# 3s wherever the model allows it; the v2 family is 5 or 10 only.
+DURATION = os.environ.get(
+    "KLING_TEST_DURATION",
+    "5" if MODEL.startswith(("kling-v1", "kling-v2")) else "3",
+)
 PROMPT = "A plain white ceramic cup on a grey table, still camera."
 
 MAX_SUBMISSIONS = 2          # hard cap. Never raise this.
