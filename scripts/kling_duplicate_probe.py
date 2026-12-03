@@ -39,7 +39,9 @@ from datetime import datetime, timezone
 
 import httpx
 
-BASE = os.environ.get("KLING_BASE_URL", "https://api.klingai.com")
+# api.klingai.com is the old host. The docs now give
+# api-singapore.klingai.com for servers outside China.
+BASE = os.environ.get("KLING_BASE_URL", "https://api-singapore.klingai.com")
 
 # Valid model_name values per Kling's text2video docs. kling-v1-6 is
 # still listed but a live attempt returned code 1203, so it is treated as
@@ -65,6 +67,16 @@ MODE = os.environ.get("KLING_PROBE_MODE", "video").strip().lower()
 IMAGE_PATH = "/v1/images/generations"
 VIDEO_PATH = "/v1/videos/text2video"
 
+# The 4.0 family uses Kling's NEW design: the model version sits in the
+# path and there is no model_name field. Legacy endpoints keep model_name.
+# A "Trial-Video-Flagship" pack covers 4.0 and 4.0 Flash only, so this is
+# the shape that pack can actually pay for.
+V4_PATHS = {
+    "flash": "/text-to-video/kling-4.0-flash",
+    "v4": "/text-to-video/kling-4.0",
+}
+V4_QUERY_PATH = "/tasks"
+
 # Image endpoint has its own enum; there is no kling-v4 on the API, even
 # though the console sells a pack called "4.0".
 VALID_IMAGE_MODELS = (
@@ -79,7 +91,7 @@ MODEL = os.environ.get("KLING_MODEL", "kling-v4-flash" if MODE == "video"
 # 3s wherever the model allows it; the v2 family is 5 or 10 only.
 DURATION = os.environ.get(
     "KLING_TEST_DURATION",
-    "5" if MODEL.startswith(("kling-v1", "kling-v2")) else "3",
+    "5" if MODE == "video" and MODEL.startswith(("kling-v1", "kling-v2")) else "3",
 )
 PROMPT = "A plain white ceramic cup on a grey table, still camera."
 
@@ -155,7 +167,18 @@ def dump(label: str, r: httpx.Response) -> dict:
 
 
 def submit(client: httpx.Client, token: str, external_task_id: str, n: int) -> dict:
-    if MODE == "image":
+    if MODE in V4_PATHS:
+        path = V4_PATHS[MODE]
+        body = {
+            "prompt": PROMPT,
+            "settings": {
+                "resolution": "720p",
+                "aspect_ratio": "16:9",
+                "duration": int(DURATION),
+            },
+            "options": {"external_task_id": external_task_id},
+        }
+    elif MODE == "image":
         path = IMAGE_PATH
         body = {
             "model_name": MODEL,
@@ -188,8 +211,14 @@ def submit(client: httpx.Client, token: str, external_task_id: str, n: int) -> d
 
 def query(client: httpx.Client, token: str, external_task_id: str) -> dict:
     log(f"querying by external_task_ids={external_task_id}")
+    if MODE in V4_PATHS:
+        qpath = V4_QUERY_PATH
+    elif MODE == "image":
+        qpath = IMAGE_PATH
+    else:
+        qpath = VIDEO_PATH
     r = client.get(
-        f"{BASE}{IMAGE_PATH if MODE == 'image' else VIDEO_PATH}",
+        f"{BASE}{qpath}",
         params={"external_task_ids": external_task_id},
         headers={"Authorization": f"Bearer {token}"},
         timeout=httpx.Timeout(30),
@@ -208,9 +237,18 @@ def main() -> int:
         print("REFUSING: pass --i-accept-the-charge. This calls a paid API.")
         return 2
 
-    if MODE not in ("video", "image"):
-        print(f"REFUSING: KLING_PROBE_MODE must be 'video' or 'image', got {MODE!r}")
+    if MODE not in ("video", "image", "flash", "v4"):
+        print("REFUSING: KLING_PROBE_MODE must be video, image, flash or v4; "
+              f"got {MODE!r}")
         return 2
+
+    if MODE in V4_PATHS:
+        if not 3 <= int(DURATION) <= (20 if MODE == "flash" else 30):
+            print(f"REFUSING: {MODE} accepts 3-{20 if MODE == 'flash' else 30}s, "
+                  f"not {DURATION}")
+            return 2
+        log(f"{MODE.upper()} MODE: Kling's new design -- version in the path, "
+            "no model_name field.")
 
     if MODE == "image" and MODEL not in VALID_IMAGE_MODELS:
         print(f"REFUSING: KLING_MODEL={MODEL!r} is not an image model. "
@@ -222,11 +260,11 @@ def main() -> int:
         log("Kling documents external_task_id uniqueness per ACCOUNT, so this")
         log("is strong evidence for video too -- but confirm on video before")
         log("relying on it in production.")
-    elif MODEL not in VALID_MODELS:
+    elif MODE == "video" and MODEL not in VALID_MODELS:
         print(f"REFUSING: KLING_MODEL={MODEL!r} is not a known model. "
               f"Valid: {', '.join(sorted(VALID_MODELS))}")
         return 2
-    elif int(DURATION) not in VALID_MODELS[MODEL]:
+    elif MODE == "video" and int(DURATION) not in VALID_MODELS[MODEL]:
         print(f"REFUSING: {MODEL} accepts durations {VALID_MODELS[MODEL]}, "
               f"not {DURATION}. v2 models are 5 or 10 only.")
         return 2
@@ -241,7 +279,10 @@ def main() -> int:
 
     log("=" * 62)
     log("Kling duplicate external_task_id probe (BLOCKER 1)")
-    if MODE == "image":
+    if MODE in V4_PATHS:
+        log(f"base={BASE} mode={MODE.upper()} path={V4_PATHS[MODE]} "
+            f"duration={DURATION}s resolution=720p (no model_name field)")
+    elif MODE == "image":
         log(f"base={BASE} mode=IMAGE model={MODEL} path={IMAGE_PATH}")
     else:
         log(f"base={BASE} mode=VIDEO model={MODEL} duration={DURATION}s "
