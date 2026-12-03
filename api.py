@@ -46,7 +46,7 @@ WORKFLOW_ID_RE = re.compile(r"^gen-[A-Za-z0-9_.:-]{1,128}-[0-9a-f]{32}$")
 # Models the public UI may select. A provider that has never produced a
 # video stays out of this set even though workflows.py knows how to call
 # it -- see docs/providers.md. Widen only after a verified live run.
-PUBLIC_PROVIDERS = {"kling"}
+PUBLIC_PROVIDERS = {"kling", "cloudflare"}
 
 # A typo here would silently reject every request, so it is checked at
 # import rather than discovered by a customer.

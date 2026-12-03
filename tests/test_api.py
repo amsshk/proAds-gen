@@ -40,9 +40,11 @@ class GenerateRequest:
 
 _stub("models", GenerateRequest=GenerateRequest, GenerateResult=object)
 _stub("workflows",
-      PROVIDER_CAPABILITY={"kling": 1, "minimax": 2, "seedance": 3},
+      PROVIDER_CAPABILITY={"kling": 1, "minimax": 2, "seedance": 3,
+                           "cloudflare": 4},
       PROVIDER_RESOLUTIONS={"kling": ("720p",), "minimax": ("720p", "1080p"),
-                            "seedance": ("720p", "1080p")},
+                            "seedance": ("720p", "1080p"),
+                            "cloudflare": ("1024",)},
       quote_credits=lambda p, s, r: max(1, round(s / 5 * 45)))
 _stub("client", connect=None, get_status=None, start_generation=None)
 
@@ -91,6 +93,10 @@ rejects("rejects non-numeric seconds", {**GOOD, "seconds": "five"})
 rejects("rejects unknown provider", {**GOOD, "provider": "sora"})
 rejects("rejects unverified minimax", {**GOOD, "provider": "minimax"})
 rejects("rejects unverified seedance", {**GOOD, "provider": "seedance"})
+check("accepts cloudflare images",
+      api.parse_generate({**GOOD, "provider":"cloudflare", "resolution":"1024"},
+                         "u")[0].provider == "cloudflare")
+rejects("rejects 720p on cloudflare", {**GOOD, "provider":"cloudflare"})
 rejects("rejects 1080p on kling", {**GOOD, "resolution": "1080p"})
 rejects("rejects bad aspect", {**GOOD, "aspect": "21:9"})
 rejects("rejects non-string image_url", {**GOOD, "image_url": 5})

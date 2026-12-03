@@ -49,6 +49,11 @@ class ProviderCapability(str, Enum):
     REJECTS_DUPLICATE_ID = "rejects_duplicate_id"
     # Query only. Absence of a task never proves non-acceptance.
     QUERY_ONLY = "query_only"
+    # Synchronous, no job id, nothing queryable afterwards. A lost
+    # response can NEVER be resolved, so an uncertain submission goes
+    # straight to escalation: there is no probe and no poll to try, and
+    # a retry would turn a possible charge into a certain double charge.
+    NO_RECONCILE = "no_reconcile"
 
 
 # Kling: VERIFIED against the live API on 2026-12-03 (blocker 1 closed).
@@ -66,6 +71,9 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     "kling": ProviderCapability.REJECTS_DUPLICATE_ID,
     "minimax": ProviderCapability.QUERY_ONLY,
     "seedance": ProviderCapability.QUERY_ONLY,
+    # Cloudflare Workers AI returns the image in the POST response. No
+    # task id, no external id, no history endpoint. See CloudflareClient.
+    "cloudflare": ProviderCapability.NO_RECONCILE,
 }
 
 # What each provider actually offers. Kling's floor is 720p -- there is no
@@ -77,6 +85,9 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     "kling": ("720p",),
     "minimax": ("720p", "1080p"),
     "seedance": ("720p", "1080p"),
+    # Images are sized in pixels, not tiers; "1024" is the label the UI
+    # shows and the only value quote_credits prices for this provider.
+    "cloudflare": ("1024",),
 }
 
 # 720p is the baseline, priced at 1.0.
@@ -85,7 +96,17 @@ RESOLUTION_MULTIPLIER: dict[str, float] = {
     "1080p": 1.7,
 }
 
-BASE_CREDITS_PER_5S = 45     # 720p, 5s
+BASE_CREDITS_PER_5S = 45     # 720p, 5s of video
+
+# An image is not a short video. FLUX schnell runs in a couple of seconds
+# on Cloudflare's free allowance, so pricing it off the video curve would
+# charge a customer 45 credits for something that costs us almost
+# nothing. Images are priced flat, per image.
+IMAGE_CREDITS = 2
+
+# Providers that generate stills. Used for pricing and for the duration
+# check: seconds is meaningless here and must not be billed for.
+IMAGE_PROVIDERS = frozenset({"cloudflare"})
 
 MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
 # Measured 2026-12-03: a Kling task was findable by external id 0.8s
@@ -277,6 +298,14 @@ class GenerateVideoWorkflow:
                 self._unknown = True                     # INVARIANT 2
                 self._stage = "unknown"
 
+                # NO_RECONCILE: there is no job id, no external id and no
+                # history endpoint, so reconciliation cannot ever answer.
+                # Running it anyway would hold the customer for five
+                # rounds and still escalate, so escalate now. The hold
+                # stays -- INVARIANT 3 -- because the charge may be real.
+                if capability is ProviderCapability.NO_RECONCILE:
+                    await self._escalate(req, idem_key, "unresolvable_sync_provider")
+
                 found = await self._reconcile(req, idem_key)
                 if found.provider_job_id:
                     self._unknown = False
@@ -361,6 +390,12 @@ def quote_credits(provider: str, seconds: int, resolution: str) -> int:
             f"{', '.join(allowed)}, not {resolution}",
             type="UnsupportedResolution", non_retryable=True,
         )
+    # Images have no duration. Running them through the video curve
+    # would bill a customer 45 credits for a two-second FLUX call, and
+    # rejecting them on the 3-15s check would make images unbuyable.
+    if provider in IMAGE_PROVIDERS:
+        return IMAGE_CREDITS
+
     if seconds < 3 or seconds > 15:
         raise ApplicationError(
             f"UnsupportedDuration: {seconds}s is outside 3-15s",

@@ -234,7 +234,108 @@ class MiniMaxClient:
         return None
 
 
-_REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient}
+class CloudflareClient:
+    """Cloudflare Workers AI, FLUX.1 [schnell]. Images, not video.
+
+    Different in kind from Kling and MiniMax, and the difference matters
+    for money rather than for features:
+
+      * It is SYNCHRONOUS. One POST returns the finished image. There is
+        no task id, no job to poll, and nothing to look up afterwards.
+      * It accepts no external id, so a duplicate submission cannot be
+        rejected as a duplicate -- it just generates again.
+
+    Together those mean a lost response is PERMANENTLY unresolvable: we
+    can never learn whether Cloudflare ran the model and billed us. So
+    this provider is NO_RECONCILE in workflows.py, and an uncertain
+    submission escalates immediately instead of probing or polling.
+    Retrying would be the one thing that turns an uncertain charge into
+    a certain double charge.
+
+    FLUX.1 [schnell] is Apache 2.0, so the customer owns the output
+    outright. FLUX.1 [dev] is NOT -- it is non-commercial, and must never
+    be selected here however much better it looks.
+    """
+
+    MODELS = {
+        "flux-schnell": "@cf/black-forest-labs/flux-1-schnell",
+        "sdxl-lightning": "@cf/bytedance/stable-diffusion-xl-lightning",
+    }
+    # Cloudflare's FLUX binding caps steps; more is refused, not slower.
+    MAX_STEPS = 8
+
+    def __init__(self) -> None:
+        self.account = os.environ.get("CF_ACCOUNT_ID", "")
+        self.token = os.environ.get("CF_API_TOKEN", "")
+        self.model = os.environ.get("CF_IMAGE_MODEL", "flux-schnell")
+        if self.model not in self.MODELS:
+            raise ProviderRejected(f"unknown Cloudflare model: {self.model}")
+        if not self.account or not self.token:
+            raise ProviderRejected("CF_ACCOUNT_ID and CF_API_TOKEN are required")
+
+    def _url(self) -> str:
+        return (f"https://api.cloudflare.com/client/v4/accounts/{self.account}"
+                f"/ai/run/{self.MODELS[self.model]}")
+
+    @staticmethod
+    def _size(aspect: str) -> tuple[int, int]:
+        # Cloudflare takes explicit pixels, not an aspect string.
+        return {"16:9": (1024, 576), "9:16": (576, 1024),
+                "1:1": (1024, 1024), "4:5": (832, 1040)}.get(aspect, (1024, 1024))
+
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
+        """Returns the stored image, not a job id.
+
+        external_task_id is accepted for interface compatibility and is
+        NOT sent: Cloudflare has nowhere to put it. That is precisely why
+        this provider cannot be reconciled.
+        """
+        w, h = self._size(req.aspect)
+        body = {"prompt": req.prompt, "width": w, "height": h,
+                "steps": min(int(os.environ.get("CF_STEPS", "4")), self.MAX_STEPS)}
+
+        async with httpx.AsyncClient(timeout=90) as c:
+            r = await c.post(self._url(), json=body,
+                             headers={"Authorization": f"Bearer {self.token}"})
+        payload = _json(r)
+
+        # Cloudflare answers 200 with success:false for a refusal, so the
+        # status code alone is not the verdict.
+        if r.status_code == 400 or payload.get("success") is False:
+            errs = payload.get("errors") or [{}]
+            msg = errs[0].get("message", "rejected")
+            raise ProviderRejected(f"{r.status_code}: {msg}")
+        if r.status_code >= 500:
+            # Uncertain: it may have run and billed before failing.
+            raise RuntimeError(f"HTTP {r.status_code} from Cloudflare")
+        if r.status_code >= 400:
+            raise ProviderRejected(f"HTTP {r.status_code}: {payload}")
+
+        result = payload.get("result") or {}
+        b64 = result.get("image")
+        if not b64:
+            raise RuntimeError("Cloudflare returned no image")
+        return "cf:" + b64
+
+    async def poll(self, job_id: str) -> TaskStatus:
+        """Nothing to poll: the image arrived with the submission.
+
+        job_id carries the base64 payload from submit(), so this reports
+        done immediately and store_output writes the bytes.
+        """
+        return TaskStatus(done=True, failed=False, output_url=job_id)
+
+    async def find_by_external_id(self, external_task_id: str):
+        """Always None, and that is NOT evidence of non-acceptance.
+
+        workflows.py must never read this as proof that nothing ran --
+        NO_RECONCILE exists so that it does not.
+        """
+        return None
+
+
+_REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
+                 "cloudflare": CloudflareClient}
 
 
 def client_for(provider: str):
