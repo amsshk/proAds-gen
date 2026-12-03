@@ -36,7 +36,7 @@ def run_workflow(user_id, provider_obj, provider="kling", seconds=5,
                  max_probe=2, reconcile_rounds=3):
     """Mirrors GenerateVideoWorkflow.run + _acquire_task."""
     idem = f"gen-{user_id}-{uuid.uuid4().hex[:12]}"
-    quoted = H.quote_credits(seconds, resolution)
+    quoted = H.quote_credits(provider, seconds, resolution)
     reserve = int(quoted * 1.2)
 
     hold_id, amount, _ = H.hold_credits(user_id, reserve, idem, provider, quoted)
@@ -101,7 +101,7 @@ print("\n--- 1. happy path: reserve, submit, settle, ledger")
 u = new_user(1000)
 p = FakeProvider("ok")
 r = run_workflow(u, p)
-quoted = H.quote_credits(5, "720p")
+quoted = H.quote_credits("kling", 5, "720p")
 check("generations row created",
       H.one("SELECT count(*) FROM generations WHERE idem_key=$1", r["idem"]) == "1")
 check("hold settled", H.one("SELECT state FROM credit_holds WHERE hold_id=$1",
@@ -180,7 +180,7 @@ r = run_workflow(u, p)
 check("recovered without escalation", r["state"] == "done", r.get("reason", ""))
 check("job id came from reconcile", bool(r["job_id"]))
 check("provider submitted once only", p.submit_calls == 1)
-check("charged normally", r["charged"] == H.quote_credits(5, "720p"))
+check("charged normally", r["charged"] == H.quote_credits("kling", 5, "720p"))
 
 print("\n--- 8. eventually-consistent listing: first lookups return nothing")
 u = new_user(1000)
@@ -317,6 +317,30 @@ print("\n--- 17. no generation ever has two billable submissions")
 dupes = H.q("""SELECT idem_key, count(*) FROM provider_submissions
                WHERE billable GROUP BY idem_key HAVING count(*) > 1""")
 check("no double billing anywhere in the run", not dupes, str(dupes[:3]))
+
+print("\n--- 21. pricing: no quote for a tier the provider does not offer")
+for bad in ("480p", "360p", "4k"):
+    try:
+        H.quote_credits("kling", 5, bad)
+        check(f"{bad} quote refused", False, "a quote was produced")
+    except H.QuoteRefused as e:
+        check(f"{bad} quote refused", "UnsupportedResolution" in str(e), str(e))
+check("720p quote is the baseline", H.quote_credits("kling", 5, "720p") == 45)
+check("1080p costs more than 720p",
+      H.quote_credits("kling", 5, "1080p") > H.quote_credits("kling", 5, "720p"))
+check("3s is cheaper than 5s",
+      H.quote_credits("kling", 3, "720p") < H.quote_credits("kling", 5, "720p"))
+for bad_dur in (0, 2, 20):
+    try:
+        H.quote_credits("kling", bad_dur, "720p")
+        check(f"{bad_dur}s refused", False, "a quote was produced")
+    except H.QuoteRefused as e:
+        check(f"{bad_dur}s refused", "UnsupportedDuration" in str(e))
+try:
+    H.quote_credits("nosuch", 5, "720p")
+    check("unknown provider refused", False, "a quote was produced")
+except H.QuoteRefused as e:
+    check("unknown provider refused", "UnknownProvider" in str(e))
 
 print("\n--- 20. settle replay must not double-decrement the balance")
 u = new_user(1000)

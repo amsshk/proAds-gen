@@ -15,9 +15,14 @@ Blocking before paid production:
 3. Integration-test the activities against a real database, R2 bucket and a
    provider sandbox. They are implemented but have never run.
 
-Resolution note: Kling's floor is 720p. There is no 480p, so `quote_credits`
-in `workflows.py` still prices a tier the provider does not offer. Rework the
-tiers once blocker 1 settles which resolutions are actually available.
+## Pricing
+
+`PROVIDER_RESOLUTIONS` in `workflows.py` lists what each provider offers.
+Kling's floor is 720p; there is no 480p tier. `quote_credits` refuses to
+price a resolution or duration the provider does not support rather than
+quoting one and letting the provider reject it after the hold is taken.
+720p is the baseline at 45 credits per 5s. Revisit the multipliers once
+blocker 1 confirms the real per-second rates.
 
 ## Layout
 
@@ -62,3 +67,11 @@ test confirms it, treat `REJECTS_DUPLICATE_ID` as unproven and run Kling as
     psql "$DATABASE_URL" -f schema.sql
     pip install -r requirements.txt
     python worker.py
+
+## Tests
+
+    cd tests && python3 test_client.py      # no database needed
+    # see tests/README.md for the Postgres suite
+
+61 database checks and 19 client checks pass. See `tests/README.md` for
+what is and is not covered.

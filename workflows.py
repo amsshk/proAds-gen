@@ -59,6 +59,23 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     "seedance": ProviderCapability.QUERY_ONLY,
 }
 
+# What each provider actually offers. Kling's floor is 720p -- there is no
+# 480p tier, so quoting one would price a product the provider cannot make.
+PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
+    "kling": ("720p", "1080p"),
+    "minimax": ("720p", "1080p"),
+    "seedance": ("720p", "1080p"),
+}
+
+# 720p is the baseline, priced at 1.0. Revisit once blocker 1 confirms the
+# real tiers and per-second rates.
+RESOLUTION_MULTIPLIER: dict[str, float] = {
+    "720p": 1.0,
+    "1080p": 1.7,
+}
+
+BASE_CREDITS_PER_5S = 45     # 720p, 5s
+
 MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
 RECONCILE_ROUNDS = 5
 RECONCILE_GAP = timedelta(seconds=30)
@@ -118,9 +135,14 @@ class GenerateVideoWorkflow:
     @workflow.run
     async def run(self, req: GenerateRequest) -> GenerateResult:
         idem_key = workflow.info().workflow_id
+        if req.provider not in PROVIDER_CAPABILITY:
+            raise ApplicationError(
+                f"UnknownProvider: {req.provider}",
+                type="UnknownProvider", non_retryable=True,
+            )
         capability = PROVIDER_CAPABILITY[req.provider]
 
-        quoted = quote_credits(req.seconds, req.resolution)
+        quoted = quote_credits(req.provider, req.seconds, req.resolution)
         reserve = int(quoted * 1.2)          # the "max credits" shown in the UI
 
         self._stage = "reserving"
@@ -293,7 +315,30 @@ class GenerateVideoWorkflow:
         )
 
 
-def quote_credits(seconds: int, resolution: str) -> int:
-    """Pure. Safe to call inside the workflow."""
-    multiplier = {"480p": 1.0, "720p": 1.8, "1080p": 3.0}[resolution]
-    return max(1, round((seconds / 5) * 25 * multiplier))
+def quote_credits(provider: str, seconds: int, resolution: str) -> int:
+    """Pure. Safe to call inside the workflow.
+
+    Raises rather than guessing when the provider does not offer the
+    requested resolution. A quote for a tier that cannot be generated is
+    worse than a refusal: the customer is charged for a hold against work
+    the provider will reject.
+    """
+    allowed = PROVIDER_RESOLUTIONS.get(provider)
+    if allowed is None:
+        raise ApplicationError(
+            f"UnknownProvider: {provider}", type="UnknownProvider",
+            non_retryable=True,
+        )
+    if resolution not in allowed:
+        raise ApplicationError(
+            f"UnsupportedResolution: {provider} offers "
+            f"{', '.join(allowed)}, not {resolution}",
+            type="UnsupportedResolution", non_retryable=True,
+        )
+    if seconds < 3 or seconds > 15:
+        raise ApplicationError(
+            f"UnsupportedDuration: {seconds}s is outside 3-15s",
+            type="UnsupportedDuration", non_retryable=True,
+        )
+    return max(1, round((seconds / 5) * BASE_CREDITS_PER_5S
+                        * RESOLUTION_MULTIPLIER[resolution]))

@@ -26,6 +26,24 @@ async def connect() -> Client:
     )
 
 
+MIN_TOKEN_LEN = 16
+
+
+def _validate(req: GenerateRequest, request_token: str) -> None:
+    """An empty or reused-looking token would collapse every request from
+    one user into a single workflow id, or make every one distinct. Both
+    break idempotency, so this is checked before anything is started."""
+    if not request_token or len(request_token.strip()) < MIN_TOKEN_LEN:
+        raise ValueError(
+            f"request_token must be at least {MIN_TOKEN_LEN} characters; "
+            "mint a uuid4 when the form renders and resend it unchanged"
+        )
+    if not req.user_id:
+        raise ValueError("user_id is required")
+    if not req.prompt or not req.prompt.strip():
+        raise ValueError("prompt is required")
+
+
 def derive_workflow_id(req: GenerateRequest, request_token: str) -> str:
     """Stable id for one customer intent.
 
@@ -48,6 +66,7 @@ def derive_workflow_id(req: GenerateRequest, request_token: str) -> str:
         },
         sort_keys=True,
     )
+    _validate(req, request_token)
     digest = hashlib.sha256(f"{request_token}|{body}".encode()).hexdigest()[:32]
     return f"gen-{req.user_id}-{digest}"
 
@@ -58,6 +77,7 @@ async def start_generation(client: Client, req: GenerateRequest, request_token: 
     A second call with the same token and body attaches to the running
     workflow instead of starting a second one.
     """
+    _validate(req, request_token)
     workflow_id = derive_workflow_id(req, request_token)
     try:
         await client.start_workflow(

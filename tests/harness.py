@@ -159,6 +159,26 @@ def escalate(idem_key):
       "WHERE idem_key = $1", idem_key)
 
 
-def quote_credits(seconds, resolution):
-    mult = {"480p": 1.0, "720p": 1.8, "1080p": 3.0}[resolution]
-    return max(1, round((seconds / 5) * 25 * mult))
+PROVIDER_RESOLUTIONS = {
+    "kling": ("720p", "1080p"),
+    "minimax": ("720p", "1080p"),
+    "seedance": ("720p", "1080p"),
+}
+RESOLUTION_MULTIPLIER = {"720p": 1.0, "1080p": 1.7}
+BASE_CREDITS_PER_5S = 45
+
+
+class QuoteRefused(Exception):
+    pass
+
+
+def quote_credits(provider, seconds, resolution):
+    allowed = PROVIDER_RESOLUTIONS.get(provider)
+    if allowed is None:
+        raise QuoteRefused(f"UnknownProvider: {provider}")
+    if resolution not in allowed:
+        raise QuoteRefused(f"UnsupportedResolution: {resolution}")
+    if seconds < 3 or seconds > 15:
+        raise QuoteRefused(f"UnsupportedDuration: {seconds}")
+    return max(1, round((seconds / 5) * BASE_CREDITS_PER_5S
+                        * RESOLUTION_MULTIPLIER[resolution]))
