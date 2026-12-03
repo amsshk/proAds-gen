@@ -155,11 +155,14 @@ async def settle_hold(hold_id: int, amount: int, idem_key: str) -> int:
             # The ledger row is keyed on idem_key, so a replay cannot write
             # it twice. The balance decrement is guarded by the same row:
             # it only runs when this statement actually inserted.
+            # Casts are load-bearing. In a SELECT list there is no target
+            # column for Postgres to infer from, so an untyped -$2 fails
+            # with AmbiguousFunctionError: operator is not unique: - unknown.
             wrote = await conn.fetchval(
                 """
                 INSERT INTO credit_ledger (idem_key, user_id, delta, reason)
-                SELECT $1, user_id, -$2, 'generation'
-                  FROM credit_holds WHERE hold_id = $3
+                SELECT $1::text, user_id, -($2::int), 'generation'
+                  FROM credit_holds WHERE hold_id = $3::bigint
                 ON CONFLICT (idem_key) DO NOTHING
                 RETURNING id
                 """,

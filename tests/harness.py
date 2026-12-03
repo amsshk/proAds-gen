@@ -150,7 +150,8 @@ def settle_hold(hold_id, amount, idem_key):
             raise SQLError("hold not settleable")
         return int(settled), "replayed"
     wrote = one("""INSERT INTO credit_ledger (idem_key, user_id, delta, reason)
-         SELECT $1, user_id, -$2, 'generation' FROM credit_holds WHERE hold_id = $3
+         SELECT $1::text, user_id, -($2::int), 'generation'
+           FROM credit_holds WHERE hold_id = $3::bigint
          ON CONFLICT (idem_key) DO NOTHING RETURNING id""", idem_key, amount, hold_id)
     if wrote is not None:
         q("UPDATE user_credits SET balance = balance - $2 WHERE user_id = "

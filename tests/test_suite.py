@@ -323,6 +323,78 @@ dupes = H.q("""SELECT idem_key, count(*) FROM provider_submissions
                WHERE billable GROUP BY idem_key HAVING count(*) > 1""")
 check("no double billing anywhere in the run", not dupes, str(dupes[:3]))
 
+print("\n--- 22. every activity statement survives parameter type inference")
+# psql substitutes parameters as literal text; asyncpg sends typed bind
+# parameters and lets Postgres infer. PREPARE exercises the inference path,
+# so this catches AmbiguousFunctionError-class defects here rather than in
+# suite 4. One such bug reached a real worker run before this check existed.
+STATEMENTS = {
+    "hold_credits/generations": """
+        INSERT INTO generations (idem_key, user_id, provider, quoted_credits)
+        VALUES ($1, $2::uuid, $3, $4) ON CONFLICT (idem_key) DO NOTHING""",
+    "hold_credits/hold": """
+        INSERT INTO credit_holds (idem_key, user_id, amount)
+        VALUES ($1, $2::uuid, $3) ON CONFLICT (idem_key) DO NOTHING
+        RETURNING hold_id, amount""",
+    "hold_credits/balance": """
+        SELECT balance FROM user_credits WHERE user_id = $1::uuid FOR UPDATE""",
+    "hold_credits/held": """
+        SELECT coalesce(sum(amount), 0) FROM credit_holds
+         WHERE user_id = $1::uuid AND state = 'held'""",
+    "settle_hold/update": """
+        UPDATE credit_holds SET state = 'settled', settled_amount = $2
+         WHERE hold_id = $1 AND state = 'held' RETURNING settled_amount""",
+    "settle_hold/ledger": """
+        INSERT INTO credit_ledger (idem_key, user_id, delta, reason)
+        SELECT $1::text, user_id, -($2::int), 'generation'
+          FROM credit_holds WHERE hold_id = $3::bigint
+        ON CONFLICT (idem_key) DO NOTHING RETURNING id""",
+    "settle_hold/balance": """
+        UPDATE user_credits SET balance = balance - $2
+         WHERE user_id = (SELECT user_id FROM credit_holds WHERE hold_id = $1)""",
+    "refund_hold": """
+        UPDATE credit_holds SET state = 'released'
+         WHERE hold_id = $1 AND state = 'held'""",
+    "authorize_attempt": """
+        INSERT INTO attempt_authorizations
+               (idem_key, seq, reason, evidence, authorized_by)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (idem_key, seq) DO NOTHING RETURNING id""",
+    "record_attempt/existing": """
+        SELECT id FROM provider_submissions
+         WHERE authorization_id = $1 AND billable""",
+    "record_attempt/insert": """
+        INSERT INTO provider_submissions
+               (idem_key, authorization_id, external_task_id, state, billable)
+        VALUES ($1, $2, $3, 'SUBMITTING', true) RETURNING id""",
+    "submit/mark_submitted": """
+        UPDATE provider_submissions
+           SET provider_job_id = $2, state = 'SUBMITTED' WHERE id = $1""",
+    "submit/mark_failed": """
+        UPDATE provider_submissions SET state = 'FAILED', billable = false
+         WHERE id = $1""",
+    "reconcile/known": """
+        SELECT provider_job_id FROM provider_submissions
+         WHERE idem_key = $1 AND provider_job_id IS NOT NULL
+         ORDER BY id DESC LIMIT 1""",
+    "reconcile/update": """
+        UPDATE provider_submissions
+           SET provider_job_id = $2, state = 'SUBMITTED'
+         WHERE idem_key = $1 AND provider_job_id IS NULL""",
+    "escalate_unknown": """
+        UPDATE generations SET state = 'UNKNOWN', escalated_at = now()
+         WHERE idem_key = $1""",
+}
+# Each psql call is its own connection, so the statement dies with it and
+# needs no DEALLOCATE. PREPARE alone is what exercises type inference.
+for name, sql in STATEMENTS.items():
+    try:
+        H.q(f"PREPARE s AS {sql}")
+        check(f"infers types: {name}", True)
+    except H.SQLError as e:
+        first = [l for l in e.msg.splitlines() if "ERROR" in l]
+        check(f"infers types: {name}", False, (first[0] if first else e.msg)[:70])
+
 print("\n--- 21. pricing: no quote for a tier the provider does not offer")
 for bad in ("480p", "360p", "4k"):
     try:
