@@ -9,10 +9,10 @@ settle-or-refund.
 Approved for code review. **Not approved for paid production generation.**
 
 Blocking before paid production:
-0. `scripts/kling_duplicate_probe.py` answers blocker 1. It is the only
-   thing here that calls a paid API; see `docs/blocker-1-kling-duplicate.md`.
-1. Verify Kling's duplicate `external_task_id` behaviour against the live API.
-   Until then `PROVIDER_CAPABILITY["kling"]` stays `QUERY_ONLY`.
+1. ~~Verify Kling's duplicate `external_task_id` behaviour.~~ **CLOSED
+   2026-12-03.** A duplicate is rejected with HTTP 400 / code 1201 and the
+   lookup returns exactly one task, so `PROVIDER_CAPABILITY["kling"]` is
+   now `REJECTS_DUPLICATE_ID`. See `docs/blocker-1-kling-duplicate.md`.
 2. Run the interrupted-submission test against real endpoints, capped budget.
 3. Integration-test the activities against a real database, R2 bucket and a
    provider sandbox. They are implemented but have never run.
@@ -54,14 +54,19 @@ blocker 1 confirms the real per-second rates.
 
 | Provider | Capability | Recovery |
 |---|---|---|
-| Kling | `REJECTS_DUPLICATE_ID` (unverified) | Duplicate resubmit is itself an authoritative acceptance probe |
+| Kling | `REJECTS_DUPLICATE_ID` (**verified 2026-12-03**) | Duplicate resubmit is itself an authoritative acceptance probe |
 | MiniMax | `QUERY_ONLY` | Query recent tasks (~7d window); escalate if inconclusive |
 | Seedance | `QUERY_ONLY` | same as MiniMax |
 
-Kling's own docs state only that `external_task_id` must be unique per account
-and is queryable. Rejection-on-duplicate is third-party reported. Until a live
-test confirms it, treat `REJECTS_DUPLICATE_ID` as unproven and run Kling as
-`QUERY_ONLY`.
+Confirmed against the live API: a duplicate `external_task_id` is rejected
+with HTTP 400, code 1201, and a lookup by external id returns exactly one
+task. Verified on `POST /text-to-video/kling-4.0-flash`.
+
+Note that `providers.py` speaks Kling's LEGACY API shape (`model_name` in
+the body, `/v1/videos/text2video`). The 4.0 family uses the new shape —
+version in the path, `settings{}` and `options{}` objects, `data.id` in
+the response. Running production on a 4.0 model means rewriting
+`KlingClient.submit` and `.status` accordingly.
 
 ## Setup
 

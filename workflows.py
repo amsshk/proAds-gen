@@ -51,11 +51,19 @@ class ProviderCapability(str, Enum):
     QUERY_ONLY = "query_only"
 
 
-# Kling stays QUERY_ONLY until the duplicate-rejection behaviour is verified
-# against the live production API. Flipping this line is a deliberate,
-# reviewed act — it is the difference between a safe probe and a double charge.
+# Kling: VERIFIED against the live API on 2026-12-03 (blocker 1 closed).
+# Submitting the same external_task_id twice to
+# POST /text-to-video/kling-4.0-flash was rejected with HTTP 400, code
+# 1201, "External_task_id ... already exists", and a lookup by external id
+# returned exactly one task. So a duplicate cannot create a second paid
+# generation, and a resubmit after an uncertain timeout is a safe
+# acceptance probe. Evidence: docs/blocker-1-kling-duplicate.md.
+#
+# This was verified on the 4.0 endpoint. If Kling is ever run on a legacy
+# model (v1 to v3, which take model_name instead of a versioned path),
+# re-verify there before assuming the same rule holds.
 PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
-    "kling": ProviderCapability.QUERY_ONLY,      # -> REJECTS_DUPLICATE_ID once verified
+    "kling": ProviderCapability.REJECTS_DUPLICATE_ID,
     "minimax": ProviderCapability.QUERY_ONLY,
     "seedance": ProviderCapability.QUERY_ONLY,
 }

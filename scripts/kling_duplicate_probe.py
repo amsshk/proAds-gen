@@ -302,7 +302,9 @@ def main() -> int:
                 log(f"Try another: KLING_MODEL=... with one of {', '.join(pool)}")
             return 1
 
-        task_id = (first.get("data") or {}).get("task_id")
+        # The 4.0 API returns data.id; the legacy ones return data.task_id.
+        data = first.get("data") or {}
+        task_id = data.get("id") or data.get("task_id")
         log(f"first submission accepted, task_id={task_id}")
 
         log("waiting 5s before the duplicate")
@@ -322,7 +324,8 @@ def main() -> int:
             log("probe in workflows.py is a safe acceptance test.")
             log("IMPORTANT: confirm below that only ONE task exists.")
         else:
-            second_task = (second.get("data") or {}).get("task_id")
+            sdata = second.get("data") or {}
+            second_task = sdata.get("id") or sdata.get("task_id")
             log(f"VERDICT: duplicate ACCEPTED (HTTP {status}, code {code}), "
                 f"task_id={second_task}")
             log("Kling stays QUERY_ONLY PERMANENTLY. A resubmit after an")
@@ -337,7 +340,8 @@ def main() -> int:
         rows = q.get("data") or []
         log(f"tasks returned by external id lookup: {len(rows)}")
         for row in rows:
-            log(f"    task_id={row.get('task_id')} status={row.get('task_status')}")
+            log(f"    task_id={row.get('id') or row.get('task_id')} "
+                f"status={row.get('status') or row.get('task_status')}")
         if len(rows) > 1:
             log("WARNING: more than one task carries this external id.")
 

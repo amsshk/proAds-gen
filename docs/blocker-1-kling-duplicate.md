@@ -1,4 +1,41 @@
-# Blocker 1: Kling duplicate external_task_id
+# Blocker 1: Kling duplicate external_task_id — CLOSED
+
+**Verified 2026-12-03 against the live API. Kling REJECTS a duplicate.**
+
+    POST https://api-singapore.klingai.com/text-to-video/kling-4.0-flash
+    submission 1  -> accepted, one task created
+    submission 2  -> HTTP 400, code 1201,
+                     "External_task_id ... already exists"
+    GET /tasks?external_task_ids=<id>  -> exactly one task
+
+So a resubmit with the same external id cannot create a second paid
+generation. `PROVIDER_CAPABILITY["kling"]` is now
+`REJECTS_DUPLICATE_ID`, and the duplicate-resubmit probe in
+`workflows.py` is a safe acceptance test: rejected means the provider
+already had it, accepted means it did not.
+
+Verified on the 4.0 endpoint. If Kling is ever run on a legacy model
+(v1-v3), re-verify there first.
+
+## What took four attempts
+
+Worth recording, because the same two traps apply to any Kling
+integration:
+
+1. **Host.** `api.klingai.com` is the old endpoint. It is now
+   `api-singapore.klingai.com` for servers outside China.
+2. **Two API shapes.** Kling's own docs: "The model version information
+   located in the path is the new version, while the value set as the
+   model_name parameter is the legacy version." The 4.0 family is the
+   new design — version in the path, no `model_name` field at all.
+   Sending `model_name: kling-v4` to a legacy endpoint returns 1203,
+   which reads like "model unavailable" but actually means "wrong API".
+3. **Response fields differ.** 4.0 returns `data.id` and `data.status`;
+   the legacy endpoints return `data.task_id` and `data.task_status`.
+
+---
+
+## Original brief
 
 ## The question
 
