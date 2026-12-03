@@ -9,6 +9,8 @@ settle-or-refund.
 Approved for code review. **Not approved for paid production generation.**
 
 Blocking before paid production:
+0. `scripts/kling_duplicate_probe.py` answers blocker 1. It is the only
+   thing here that calls a paid API; see `docs/blocker-1-kling-duplicate.md`.
 1. Verify Kling's duplicate `external_task_id` behaviour against the live API.
    Until then `PROVIDER_CAPABILITY["kling"]` stays `QUERY_ONLY`.
 2. Run the interrupted-submission test against real endpoints, capped budget.
