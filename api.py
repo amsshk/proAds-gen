@@ -259,12 +259,35 @@ def match(path: str) -> tuple[str, str | None] | None:
     return None
 
 
+# The dev stack serves the UI on :8081 and this API on :8080, so the
+# browser treats every call as cross-origin. These headers are sent ONLY
+# when PROADS_DEV_ORIGIN is set, and api.py refuses to start if it is set
+# while PROADS_ENV=production -- a permissive origin on the real API
+# would let any site spend a signed-in customer's credits.
+DEV_ORIGIN = os.environ.get("PROADS_DEV_ORIGIN")
+if DEV_ORIGIN and os.environ.get("PROADS_ENV") == "production":
+    raise RuntimeError(
+        "PROADS_DEV_ORIGIN is set in production. Refusing to start: this "
+        "would allow cross-origin requests against real customer credits."
+    )
+
+
+def _cors() -> list[tuple[bytes, bytes]]:
+    if not DEV_ORIGIN:
+        return []
+    return [(b"access-control-allow-origin", DEV_ORIGIN.encode()),
+            (b"access-control-allow-headers", b"content-type"),
+            (b"access-control-allow-methods", b"GET, POST, OPTIONS"),
+            (b"vary", b"origin")]
+
+
 async def send_json(send, status: int, obj: dict) -> None:
     raw = json.dumps(obj).encode()
     await send({"type": "http.response.start", "status": status,
                 "headers": [(b"content-type", b"application/json"),
                             (b"cache-control", b"no-store"),
-                            (b"x-content-type-options", b"nosniff")]})
+                            (b"x-content-type-options", b"nosniff")]
+                           + _cors()})
     await send({"type": "http.response.body", "body": raw})
 
 
@@ -272,6 +295,14 @@ async def app(scope: dict, receive, send) -> None:
     if scope["type"] != "http":
         return
     path, method = scope["path"], scope["method"]
+
+    # Preflight. Answered only when a dev origin is configured.
+    if method == "OPTIONS":
+        await send({"type": "http.response.start", "status": 204,
+                    "headers": _cors()})
+        await send({"type": "http.response.body", "body": b""})
+        return
+
     hit = match(path)
     if hit is None:
         return await send_json(send, 404, {"error": "not found"})

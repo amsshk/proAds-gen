@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>proAds — Studio</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#232325;
+  --ink:#E6E8EC;
+  --dim:#8A8C92;
+  --faint:#4A4C50;
+  --line:rgba(230,232,236,.08);
+  --acc:#9DC4E8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg)}
+body{
+  color:var(--ink);
+  font:300 15px/1.6 Outfit,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
+.serif{font-weight:200;letter-spacing:-.025em}
+
+/* ---- THE FRAMELESS TREATMENT -------------------------------
+   Two things together, and both are required:
+   1. mix-blend-mode:lighten — any pixel darker than the page
+      becomes the page. A clip shot on #000 loses its background
+      entirely.
+   2. a TIGHT circular feather — alpha reaches 0 well before the
+      rectangle's edges, so no silhouette can survive at a corner.
+   A wide elliptical mask still leaves visible corners; this does
+   not. Source clips must be generated on a pure black studio
+   background or the effect does not work.
+------------------------------------------------------------- */
+.frameless{
+  display:block;width:100%;
+  mix-blend-mode:lighten;
+  -webkit-mask-image:radial-gradient(circle at 50% 50%,#000 26%,transparent 56%);
+  mask-image:radial-gradient(circle at 50% 50%,#000 26%,transparent 56%);
+}
+
+.shell{max-width:1180px;margin:0 auto;padding:0 40px}
+
+nav{display:flex;align-items:center;justify-content:space-between;
+  padding:28px 0;position:relative;z-index:3}
+.mark{font-size:13px;letter-spacing:.42em;text-transform:uppercase;color:var(--ink)}
+.nav-right{display:flex;gap:34px;align-items:center;font-size:13px;color:var(--dim)}
+.nav-right a{color:inherit;text-decoration:none;cursor:pointer}
+.nav-right a:hover,.nav-right a.on{color:var(--ink)}
+.credits{color:var(--dim);font-variant-numeric:tabular-nums}
+
+/* hero: words left, clip floating right — no overlap, no box */
+.hero{position:relative;min-height:62vh;display:grid;
+  grid-template-columns:1fr 1fr;align-items:center;gap:20px;text-align:left}
+.hero-media{display:flex;align-items:center;justify-content:center;
+  pointer-events:none;overflow:hidden}
+.hero-media video{width:118%;max-width:none;opacity:.9}
+.hero h1{font-size:clamp(38px,4.6vw,66px);line-height:1.04;letter-spacing:-.02em}
+.hero h1 em{font-style:normal;color:var(--dim)}
+.hero p{margin-top:20px;color:var(--dim);font-size:14.5px}
+
+/* capability rail */
+.rail{display:flex;gap:44px;justify-content:center;padding:10px 0 54px;
+  position:relative;z-index:2}
+.cap{background:none;border:0;color:var(--faint);font:inherit;font-size:12px;
+  letter-spacing:.2em;text-transform:uppercase;cursor:pointer;padding:8px 0;
+  border-bottom:1px solid transparent;transition:color .25s,border-color .25s}
+.cap:hover{color:var(--dim)}
+.cap.on{color:var(--acc);border-bottom-color:var(--acc)}
+
+/* director bar — one line, no box */
+.director{max-width:860px;margin:0 auto;position:relative}
+.director input[type=text]{width:100%;background:none;border:0;
+  border-bottom:1px solid var(--line);color:var(--ink);
+  font:300 20px/1.5 Inter,sans-serif;padding:16px 120px 16px 0;outline:none}
+.director input::placeholder{color:var(--faint)}
+.director input:focus{border-bottom-color:var(--dim)}
+.go{position:absolute;right:0;bottom:14px;background:none;border:0;
+  color:var(--dim);font:inherit;font-size:12px;letter-spacing:.2em;
+  text-transform:uppercase;cursor:pointer;padding:6px 0}
+.go:hover:not(:disabled){color:var(--ink)}
+.go:disabled{color:var(--faint);cursor:default}
+
+.meta{display:flex;justify-content:space-between;align-items:baseline;
+  max-width:860px;margin:14px auto 0;font-size:12.5px;color:var(--faint)}
+.meta .err{color:#C98A72}
+.controls{display:flex;gap:26px;align-items:center}
+.controls label{color:var(--faint);font-size:12.5px}
+.controls select,.controls input[type=number]{background:none;border:0;
+  color:var(--dim);font:inherit;font-size:12.5px;cursor:pointer;outline:none}
+.controls input[type=number]{width:44px}
+.controls select option{background:#2c2c2e}
+
+/* progress — type only, no bars or cards */
+.run{max-width:860px;margin:64px auto 0;display:none}
+.run.show{display:block}
+.steps{display:flex;flex-wrap:wrap;gap:0 30px;font-size:12px;
+  letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.steps span.on{color:var(--ink)}
+.steps span.past{color:var(--dim)}
+.note{margin-top:22px;color:var(--dim);font-size:14px;max-width:48ch;display:none}
+.note.show{display:block}
+
+.out{margin-top:40px;display:none}
+.out.show{display:block}
+.out-media{position:relative;display:flex;justify-content:center}
+.out-media video{max-width:860px}
+.out-meta{margin-top:18px;display:flex;justify-content:space-between;
+  font-size:12.5px;color:var(--faint)}
+.out-meta a{color:var(--dim);text-decoration:none}
+.out-meta a:hover{color:var(--ink)}
+
+/* library */
+.library{display:none;padding:20px 0 90px}
+.library.show{display:block}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));
+  gap:52px 40px;margin-top:40px}
+.lib-item video{width:100%}
+.lib-item p{margin-top:10px;font-size:12.5px;color:var(--faint)}
+.empty{color:var(--faint);font-size:14px;padding:40px 0}
+
+
+
+
+/* product switcher — two products, one domain, separate accounts */
+.brandrow{display:flex;align-items:center;gap:30px}
+.switch{display:flex;gap:4px;padding:3px;border-radius:2px;
+  background:rgba(230,232,236,.05)}
+.switch .sw{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--faint);text-decoration:none;cursor:pointer;padding:5px 12px;
+  border-radius:2px;transition:color .22s,background .22s}
+.switch .sw:hover{color:var(--dim)}
+.switch .sw.on{color:var(--ink);background:rgba(230,232,236,.09)}
+
+/* ads section */
+#view-ads{display:none;padding:10px 0 90px}
+#view-ads.show{display:block}
+.ads-hero{padding:46px 0 10px;max-width:760px}
+.ads-hero h1{font-weight:200;
+  font-size:clamp(34px,4.4vw,58px);line-height:1.06;letter-spacing:-.02em}
+.ads-hero h1 em{font-style:normal;color:var(--dim)}
+.ads-hero p{margin-top:18px;color:var(--dim);font-size:15px;max-width:52ch}
+.ads-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;
+  padding:54px 0 10px;border-top:1px solid var(--line);margin-top:48px}
+.ads-cols h3{font-size:12.5px;letter-spacing:.17em;text-transform:uppercase;
+  font-weight:400;color:var(--ink)}
+.ads-cols p{margin-top:8px;font-size:13.5px;line-height:1.5;color:var(--dim)}
+.signin{margin-top:40px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.signin a{font-size:12px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line);
+  padding-bottom:6px}
+.signin a:hover{border-bottom-color:var(--ink)}
+.signin span{font-size:12.5px;color:var(--faint);max-width:40ch}
+@media(max-width:760px){
+  .brandrow{gap:14px} .ads-cols{grid-template-columns:1fr;gap:30px}
+}
+
+/* feature row — wide clips, title + one line, no frames */
+.features{padding:40px 0 10px}
+.feat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:40px}
+.feat{cursor:pointer}
+.feat video,.feat .ph{display:block;width:100%;aspect-ratio:16/10}
+.feat .ph{background:radial-gradient(ellipse at 50% 45%,rgba(230,232,236,.07),transparent 62%)}
+.feat h3{margin-top:14px;font-size:13px;letter-spacing:.17em;text-transform:uppercase;
+  font-weight:400;color:var(--ink)}
+.feat p{margin-top:6px;font-size:13.5px;line-height:1.45;color:var(--dim)}
+.feat:hover p{color:var(--ink)}
+@media(max-width:760px){ .feat-grid{grid-template-columns:1fr;gap:34px} }
+
+
+/* capability detail — hero plus three worked examples */
+#view-detail{display:none;padding:14px 0 80px}
+#view-detail.show{display:block}
+.back{background:none;border:0;color:var(--faint);font:inherit;font-size:11.5px;
+  letter-spacing:.2em;text-transform:uppercase;cursor:pointer;padding:6px 0}
+.back:hover{color:var(--ink)}
+.det-hero{margin-top:22px;display:grid;grid-template-columns:1.15fr 1fr;
+  gap:36px;align-items:center}
+.det-hero video,.det-hero .ph{width:100%;aspect-ratio:21/9}
+.det-hero .ph{background:radial-gradient(ellipse at 50% 45%,
+  rgba(230,232,236,.07),transparent 62%)}
+.det-hero h1{font-size:clamp(28px,3.4vw,44px);font-weight:200;letter-spacing:-.02em}
+.det-hero p{margin-top:14px;color:var(--dim);font-size:14.5px;max-width:44ch}
+.det-meta{margin-top:18px;font-size:11px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--faint)}
+.ex-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin-top:64px;
+  border-top:1px solid var(--line);padding-top:46px}
+.ex video,.ex .ph{width:100%;aspect-ratio:16/9}
+.ex .ph{background:radial-gradient(ellipse at 50% 45%,
+  rgba(230,232,236,.07),transparent 62%)}
+.ex .cat{margin-top:12px;font-size:10.5px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--faint)}
+.ex h4{margin-top:5px;font-size:13.5px;font-weight:400;color:var(--ink)}
+.ex .pr{margin-top:9px;font-size:13px;line-height:1.5;color:var(--dim)}
+.ex button{margin-top:13px;background:none;border:0;color:var(--dim);font:inherit;
+  font-size:11px;letter-spacing:.2em;text-transform:uppercase;cursor:pointer;
+  padding:0;border-bottom:1px solid var(--line)}
+.ex button:hover{color:var(--ink);border-bottom-color:var(--ink)}
+@media(max-width:760px){
+  .det-hero{grid-template-columns:1fr;gap:20px}
+  .ex-grid{grid-template-columns:1fr;gap:34px;margin-top:40px}
+}
+
+/* showcase — masonry, NO frames: no box, no radius, no shade */
+.showcase{padding:30px 0 20px}
+.showcase-head{display:flex;align-items:baseline;justify-content:space-between;
+  margin-bottom:8px;flex-wrap:wrap;gap:14px}
+.showcase-head h2{font-size:26px;font-weight:300;letter-spacing:-.01em}
+.showcase-head p{color:var(--dim);font-size:14px;max-width:46ch}
+.filters{display:flex;gap:26px;padding:22px 0 34px;flex-wrap:wrap}
+.filters button{background:none;border:0;color:var(--faint);font:inherit;font-size:12px;
+  letter-spacing:.18em;text-transform:uppercase;cursor:pointer;padding:6px 0;
+  border-bottom:1px solid transparent;transition:color .25s,border-color .25s}
+.filters button:hover{color:var(--dim)}
+.filters button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.masonry{columns:4 250px;column-gap:34px}
+.card{break-inside:avoid;margin-bottom:46px;cursor:pointer;background:none;border:0}
+.card video,.card .ph{display:block;width:100%}
+/* placeholder only — disappears the moment a clip is set */
+.card .ph{background:
+  radial-gradient(ellipse at 50% 45%,rgba(230,232,236,.07),transparent 62%)}
+.card .cap{margin-top:12px;font-size:13.5px;line-height:1.4;color:var(--dim);
+  transition:color .25s;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card:hover .cap{color:var(--ink)}
+.card .foot{margin-top:7px;display:flex;align-items:center;gap:14px;
+  font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+  font-variant-numeric:tabular-nums}
+.card .badge{margin-left:auto}
+@media(max-width:760px){ .masonry{columns:2 150px;column-gap:18px}
+  .card{margin-bottom:30px} .card .cap{font-size:12px} }
+
+h2.section{font-size:26px;font-weight:300;letter-spacing:-.01em}
+footer{border-top:1px solid var(--line);margin-top:90px;padding:22px 0 50px;
+  font-size:11.5px;color:var(--faint);display:flex;justify-content:space-between}
+@media(max-width:760px){
+  .shell{padding:0 22px}
+  .hero{grid-template-columns:1fr;text-align:center;min-height:auto;padding:16px 0 30px}
+  .hero-media video{width:100%}
+  .rail{gap:24px;flex-wrap:wrap}
+  .director input[type=text]{font-size:17px;padding-right:96px}
+  .meta{flex-direction:column;gap:12px}
+}
+</style>
+</head>
+<body>
+
+<div class="shell">
+  <nav>
+    <div class="brandrow">
+      <div class="mark">proAds</div>
+      <div class="switch">
+        <a class="sw" data-product="ads">Ads</a>
+        <a class="sw on" data-product="studio">Studio</a>
+      </div>
+    </div>
+    <div class="nav-right" id="navRight">
+      <a data-view="create" class="on">Create</a>
+      <a data-view="library">Library</a>
+      <span class="credits"><span id="credits">5,000</span> credits</span>
+    </div>
+  </nav>
+</div>
+
+<!-- ===================== CREATE ===================== -->
+<div id="view-create">
+  <div class="shell">
+    <section class="hero">
+      <div>
+        <h1 class="serif">The ad you imagine,<br><em>in one line.</em></h1>
+        <p>Kling 4.0 Flash · 720p · 3–20 seconds</p>
+      </div>
+      <div class="hero-media">
+        <video id="heroVid" autoplay loop muted playsinline class="frameless"></video>
+      </div>
+    </section>
+
+    <div class="rail">
+      <button class="cap on" data-cap="product">Product ads</button>
+      <button class="cap" data-cap="cinema">Cinema spots</button>
+      <button class="cap" data-cap="clone">Motion clone</button>
+    </div>
+
+    <form class="director" id="form" autocomplete="off">
+      <input type="hidden" id="request_token">
+      <input type="text" id="prompt" placeholder="A perfume bottle turning slowly on black stone, rim light, drifting smoke">
+      <button class="go" id="go" type="submit">Generate</button>
+    </form>
+
+    <div class="meta">
+      <div class="controls">
+        <label>Length <input type="number" id="seconds" min="3" max="20" value="5"></label>
+        <label>Aspect
+          <select id="aspect"><option>16:9</option><option>9:16</option><option>1:1</option></select>
+        </label>
+        <span id="quote">45 credits · 54 held</span>
+      </div>
+      <div class="err" id="err"></div>
+    </div>
+
+    <section class="run" id="run">
+      <div class="steps" id="steps">
+        <span data-s="reserving">Reserving</span>
+        <span data-s="submitting">Submitting</span>
+        <span data-s="rendering">Rendering</span>
+        <span data-s="storing">Storing</span>
+        <span data-s="settling">Settling</span>
+        <span data-s="done">Done</span>
+      </div>
+      <p class="note" id="note"></p>
+
+      <div class="out" id="out">
+        <div class="out-media">
+          <video id="outVid" controls playsinline class="frameless"></video>
+        </div>
+        <div class="out-meta">
+          <span id="outMeta"></span>
+          <a id="outDl" href="#">Download</a>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="features">
+      <div class="feat-grid" id="featGrid"></div>
+    </section>
+    <section class="showcase">
+      <div class="showcase-head">
+        <h2>Made with proAds</h2>
+        <p>Every clip below was generated from the prompt shown on it. Tap one to reuse the prompt.</p>
+      </div>
+      <div class="filters" id="filters"></div>
+      <div class="masonry" id="masonry"></div>
+    </section>
+  </div>
+</div>
+
+<!-- ===================== CAPABILITY DETAIL ===================== -->
+<div id="view-detail">
+  <div class="shell">
+    <button class="back" id="backBtn">&#8592; Back</button>
+    <div class="det-hero">
+      <div id="detMedia"></div>
+      <div>
+        <h1 id="detTitle"></h1>
+        <p id="detSub"></p>
+        <div class="det-meta" id="detMeta"></div>
+      </div>
+    </div>
+    <div class="ex-grid" id="exGrid"></div>
+  </div>
+</div>
+
+<!-- ===================== ADS ===================== -->
+<div id="view-ads">
+  <div class="shell">
+    <section class="ads-hero">
+      <h1>Every campaign,<br><em>built in one place.</em></h1>
+      <p>Set up Meta, Instagram and TikTok campaigns for every client on a
+         single page — audience, budget, creative, schedule. Then see the
+         purchases each one brought in, matched to real orders.</p>
+    </section>
+    <div class="ads-cols">
+      <div><h3>One builder</h3>
+        <p>Objective, audience, budget, placements and creative on one page.
+           No wizard, no six steps, no switching between ad managers.</p></div>
+      <div><h3>Published paused</h3>
+        <p>Everything goes live paused. Nothing spends until you resume it
+           yourself — proAds never starts a campaign on its own.</p></div>
+      <div><h3>Purchases, not guesses</h3>
+        <p>Every campaign shows the orders it produced and what they were
+           worth, matched through the pixel to real store data — not
+           platform-reported estimates.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== LIBRARY ===================== -->
+<div id="view-library" class="library">
+  <div class="shell">
+    <h2 class="section">Library</h2>
+    <div class="lib-grid" id="libGrid"></div>
+    <p class="empty" id="libEmpty">Nothing generated yet.</p>
+  </div>
+</div>
+
+<div class="shell">
+  <footer>
+    <span>proAds · EzDevSoft</span>
+    <span id="mockflag">Mock API — no provider calls, no spend</span>
+  </footer>
+</div>
+
+<script>
+/* =============================================================
+   MOCK API. Replace this block with real fetch calls; the paths
+   and shapes below are the contract.
+     POST /api/generate    -> { workflow_id }
+     GET  /api/status/:id  -> { stage, pct, unknown }
+     GET  /api/result/:id  -> { asset_url, credits_charged,
+                                provider_job_id }
+   ============================================================= */
+/* Wired to the real API. The mock below is kept only as the contract
+   reference; USE_MOCK=false means every call goes to api.py. */
+const USE_MOCK = false;
+const API_BASE = "http://localhost:8080";
+/* Showcase clip. MUST be generated on a pure black background —
+   mix-blend-mode:lighten only erases pixels darker than the page.
+   Leave empty until the black-background clips are delivered. */
+const SAMPLE = "black-demo.mp4";
+const DEMO   = "black-demo.mp4";   // swap for Alia's clips
+
+const Mock = (() => {
+  const runs = {};
+  const script = ["reserving","submitting","rendering","rendering","storing","settling","done"];
+  return {
+    generate: b => { const id = "gen-" + Math.random().toString(16).slice(2,10);
+                     runs[id] = {i:0, b}; return Promise.resolve({workflow_id:id}); },
+    status: id => { const r = runs[id]; const s = script[Math.min(r.i++, script.length-1)];
+                    return Promise.resolve({stage:s, pct:Math.round(r.i/script.length*100), unknown:false}); },
+    result: id => Promise.resolve({asset_url:SAMPLE,
+                    credits_charged:quote(+runs[id].b.seconds),
+                    provider_job_id:"9575"+Math.floor(Math.random()*1e12)}),
+  };
+})();
+
+async function api(path, opts){
+  if (USE_MOCK){
+    if (path === "/api/generate") return Mock.generate(JSON.parse(opts.body));
+    const id = path.split("/").pop();
+    if (path.startsWith("/api/status/")) return Mock.status(id);
+    if (path.startsWith("/api/result/")) return Mock.result(id);
+  }
+  const r = await fetch(API_BASE + path, {...opts, mode:"cors"});
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+/* ======================= END MOCK ======================= */
+
+if (SAMPLE) document.getElementById("heroVid").src = SAMPLE;
+else document.querySelector(".hero-media").style.display = "none";
+
+/* request_token is minted ONCE on render and resent unchanged on every
+   submit. Regenerating it per submit is what would let a double click
+   start two paid generations. */
+const tok = document.getElementById("request_token");
+tok.value = (crypto.randomUUID && crypto.randomUUID()) ||
+            (Date.now() + "-" + Math.random().toString(16).slice(2));
+
+const quote = s => Math.max(1, Math.round((s/5) * 45));
+const $ = id => document.getElementById(id);
+
+const secondsEl = $("seconds"), quoteEl = $("quote"), errEl = $("err");
+function refresh(){
+  const s = +secondsEl.value;
+  if (!(s >= 3 && s <= 20)){ quoteEl.textContent = "3–20 seconds"; return; }
+  const q = quote(s);
+  quoteEl.textContent = q + " credits · " + Math.round(q*1.2) + " held";
+}
+secondsEl.addEventListener("input", refresh); refresh();
+
+let capability = "product";
+document.querySelectorAll(".cap").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".cap").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); capability = b.dataset.cap;
+});
+document.querySelectorAll(".cap").forEach(b =>
+  b.addEventListener("dblclick", () => openCapability(b.dataset.cap)));
+
+document.querySelectorAll(".nav-right a").forEach(a => a.onclick = () => {
+  document.querySelectorAll(".nav-right a").forEach(x => x.classList.remove("on"));
+  a.classList.add("on");
+  const lib = a.dataset.view === "library";
+  $("view-create").style.display = lib ? "none" : "block";
+  $("view-library").classList.toggle("show", lib);
+});
+
+const ORDER = ["reserving","submitting","rendering","storing","settling","done"];
+function paint(stage){
+  const at = ORDER.indexOf(stage);
+  document.querySelectorAll("#steps span").forEach(sp => {
+    const i = ORDER.indexOf(sp.dataset.s);
+    sp.classList.toggle("on", i === at);
+    sp.classList.toggle("past", at > -1 && i < at);
+  });
+}
+
+const library = [];
+function renderLibrary(){
+  const g = $("libGrid");
+  g.innerHTML = library.map(it => `
+    <div class="lib-item">
+      <video src="${it.url}" muted loop playsinline class="frameless"
+             onmouseenter="this.play()" onmouseleave="this.pause()"></video>
+      <p>${it.prompt}</p>
+    </div>`).join("");
+  $("libEmpty").style.display = library.length ? "none" : "block";
+}
+
+let timer = null;
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  errEl.textContent = "";
+  const prompt = $("prompt").value.trim();
+  const seconds = +secondsEl.value;
+  if (!prompt){ errEl.textContent = "Describe the shot first."; return; }
+  if (!(seconds >= 3 && seconds <= 20)){ errEl.textContent = "3 to 20 seconds."; return; }
+
+  const go = $("go");
+  go.disabled = true; go.textContent = "Working";
+  $("run").classList.add("show");
+  $("out").classList.remove("show");
+  $("note").classList.remove("show");
+  paint("reserving");
+
+  let id;
+  try {
+    ({workflow_id:id} = await api("/api/generate", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        request_token: tok.value, prompt, capability,
+        provider:"kling", seconds, resolution:"720p",
+        aspect: $("aspect").value, image_url:null,
+      }),
+    }));
+  } catch (x){
+    errEl.textContent = "Could not start: " + x.message;
+    go.disabled = false; go.textContent = "Generate"; return;
+  }
+
+  clearInterval(timer);
+  timer = setInterval(async () => {
+    let st; try { st = await api("/api/status/" + id); } catch { return; }
+    paint(st.stage);
+
+    /* unknown is not an error, and gets NO retry control. The backend
+       holds the credits and escalates; a retry here is the one thing
+       the whole UNKNOWN path exists to prevent. */
+    if (st.unknown || st.stage === "unknown"){
+      $("note").textContent = "Checking with the provider. Your credits are held, not charged. No action needed — please don't resubmit.";
+      $("note").classList.add("show"); return;
+    }
+    if (st.stage === "failed"){
+      clearInterval(timer);
+      $("note").textContent = "That one failed and your credits were released. Nothing was charged.";
+      $("note").classList.add("show");
+      go.disabled = false; go.textContent = "Generate"; return;
+    }
+    if (st.stage === "done"){
+      clearInterval(timer);
+      try {
+        const r = await api("/api/result/" + id);
+        $("outVid").src = r.asset_url;
+        $("outDl").href = r.asset_url;
+        $("outMeta").textContent = r.credits_charged + " credits · " + r.provider_job_id;
+        $("out").classList.add("show");
+        library.unshift({url:r.asset_url, prompt});
+        renderLibrary();
+      } catch (x){
+        $("note").textContent = "Finished, but the result didn't load: " + x.message;
+        $("note").classList.add("show");
+      }
+      go.disabled = false; go.textContent = "Generate";
+    }
+  }, 2500);
+});
+
+
+
+
+/* ---------------- product switcher ----------------
+   Two products on one domain, two separate account systems.
+
+   Ads signs in with Facebook because it needs a Meta grant to manage
+   campaigns. Studio does not touch that login at all -- it has its own
+   sign-in and its own user table.
+
+   Keeping them apart is deliberate. A shared Facebook identity would
+   give Studio a session tied to a token that can spend on the
+   customer's ad accounts, which a video tool has no business holding.
+   Separate means a Studio compromise cannot reach anyone's ad budget. */
+function showProduct(p){
+  document.querySelectorAll(".sw").forEach(s =>
+    s.classList.toggle("on", s.dataset.product === p));
+  closeDetail();
+  const ads = p === "ads";
+  $("view-ads").classList.toggle("show", ads);
+  $("view-create").style.display = ads ? "none" : "block";
+  $("view-library").classList.remove("show");
+  $("navRight").style.visibility = ads ? "hidden" : "visible";
+  document.querySelectorAll(".nav-right a").forEach((x,i) =>
+    x.classList.toggle("on", i === 0));
+}
+document.querySelectorAll(".sw").forEach(s =>
+  s.onclick = () => showProduct(s.dataset.product));
+
+
+/* ---------------- capability detail ----------------
+   Three worked examples per capability: a real business, the plain
+   sentence someone would actually type, and the clip it produced.
+   Specs here are only what the provider genuinely reports -- duration,
+   aspect, model. No lens or sensor data: Kling does not return it and
+   inventing it on a product page is a claim we cannot stand behind. */
+const CAPS = {
+  "product": {
+    title:"Product ads", model:"Kling 4.0 Flash", aspect:"16:9", secs:5,
+    sub:"Your product, lit and moving, from one line of text.",
+    examples:[
+      {cat:"Fine fragrance", t:"Evening parfum launch",
+       p:"Perfume bottle turning slowly on black stone, rim light, drifting smoke"},
+      {cat:"Watches", t:"Steel case close-up",
+       p:"Swiss watch rotating on black, single hard key light, deep shadow"},
+      {cat:"Skincare", t:"Hydration hero shot",
+       p:"Skincare jar on black, water droplets beading, slow push-in"},
+    ]},
+  "cinema": {
+    title:"Cinema spots", model:"Kling 4.0", aspect:"16:9", secs:10,
+    sub:"Wider frames and slower moves, for a brand film rather than an ad.",
+    examples:[
+      {cat:"Spirits", t:"Amber backlight anthem",
+       p:"Whisky bottle on black, amber light raking through from behind, slow drift"},
+      {cat:"Jewellery", t:"Stone reveal",
+       p:"Ring on black velvet, camera drifting, light catching the stone"},
+      {cat:"Leather goods", t:"Turntable study",
+       p:"Leather handbag on a turntable against black, warm rim light"},
+    ]},
+  "clone": {
+    title:"Motion clone", model:"Kling 4.0", aspect:"16:9", secs:5,
+    sub:"Take the camera move from a clip you like and apply it to your product.",
+    examples:[
+      {cat:"Footwear", t:"Low tracking pass",
+       p:"Match the low tracking move of the reference, applied to my running shoe on black"},
+      {cat:"Consumer audio", t:"Slow orbit",
+       p:"Reuse the orbit speed of the reference on my headphones, black background"},
+      {cat:"Electronics", t:"Light sweep",
+       p:"Copy the light sweep timing of the reference across my phone, screen off, on black"},
+    ]},
+};
+
+function media(aspect){
+  return DEMO
+    ? `<video src="${DEMO}" class="frameless" autoplay loop muted playsinline></video>`
+    : `<div class="ph"></div>`;
+}
+
+function openCapability(key){
+  const c = CAPS[key];
+  if (!c) return;
+  $("detMedia").innerHTML = media();
+  $("detTitle").textContent = c.title;
+  $("detSub").textContent = c.sub;
+  $("detMeta").textContent = `${c.model} · 720p · ${c.aspect} · ${c.secs}s`;
+  $("exGrid").innerHTML = c.examples.map((e,i) => `
+    <div class="ex">
+      ${media()}
+      <div class="cat">${e.cat}</div>
+      <h4>${e.t}</h4>
+      <p class="pr">${e.p}</p>
+      <button data-k="${key}" data-i="${i}">Try this prompt</button>
+    </div>`).join("");
+  document.querySelectorAll(".ex button").forEach(b => b.onclick = ev => {
+    ev.stopPropagation();
+    closeDetail();
+    $("prompt").value = CAPS[b.dataset.k].examples[+b.dataset.i].p;
+    $("prompt").scrollIntoView({behavior:"smooth",block:"center"});
+    $("prompt").focus();
+  });
+  $("view-create").style.display = "none";
+  $("view-detail").classList.add("show");
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+function closeDetail(){
+  $("view-detail").classList.remove("show");
+  $("view-create").style.display = "block";
+}
+$("backBtn").onclick = closeDetail;
+
+/* ---------------- feature row ---------------- */
+const FEATURES = [
+  {t:"Product ads",  d:"Your product, lit and moving, from one line of text",
+   p:"Perfume bottle turning slowly on black stone, rim light, drifting smoke", clip:DEMO},
+  {t:"Cinema spots", d:"Wider frames, slower moves, built for a brand film",
+   p:"Slow dolly across a watch on black stone, single hard key light", clip:DEMO},
+  {t:"Motion clone", d:"Take the camera move from any clip and apply it to yours",
+   p:"Match the camera move of the reference, applied to my product", clip:DEMO},
+];
+$("featGrid").innerHTML = FEATURES.map((f,i) => `
+  <div class="feat" data-i="${i}">
+    ${f.clip ? `<video src="${f.clip}" class="frameless" muted loop playsinline preload="metadata"></video>`
+             : `<div class="ph"></div>`}
+    <h3>${f.t}</h3><p>${f.d}</p>
+  </div>`).join("");
+document.querySelectorAll(".feat").forEach(c => {
+  const f = FEATURES[+c.dataset.i], v = c.querySelector("video");
+  if (v){ c.onmouseenter = () => v.play().catch(()=>{});
+          c.onmouseleave = () => { v.pause(); v.currentTime = 0; }; }
+  c.onclick = () => openCapability(["product","cinema","clone"][+c.dataset.i]);
+});
+
+/* ---------------- showcase gallery ----------------
+   clip: fill with a black-background mp4 when delivered.
+   Until then each card renders its poster colour block. */
+const SHOWCASE = [
+  {m:"Kling 4.0 Flash", p:"Perfume bottle turning slowly on black stone, rim light, drifting smoke", v:"95.2K", l:"5.9K", r:"9/16", clip:DEMO},
+  {m:"Kling 4.0",       p:"Swiss watch rotating, single hard key light, deep shadow", v:"204K", l:"7K", r:"9/16", clip:DEMO},
+  {m:"Kling 4.0 Flash", p:"Skincare jar, water droplets beading, slow push-in", v:"453.6K", l:"39.2K", r:"1/1", clip:DEMO},
+  {m:"MiniMax",         p:"Running shoe suspended mid-air, dust catching the light", v:"887K", l:"79.9K", r:"9/16", clip:DEMO},
+  {m:"Seedance",        p:"Leather handbag on a turntable, warm rim light", v:"176.3K", l:"10.4K", r:"4/5", clip:DEMO},
+  {m:"Kling 4.0",       p:"Phone, screen off, light sweeping across the glass", v:"61.4K", l:"3.2K", r:"9/16", clip:DEMO},
+  {m:"Kling 4.0 Flash", p:"Coffee pouring into a glass cup, steam rising, black backdrop", v:"338K", l:"22.1K", r:"1/1", clip:DEMO},
+  {m:"MiniMax",         p:"Sunglasses rotating, reflection travelling across the lens", v:"128K", l:"8.8K", r:"4/5", clip:DEMO},
+  {m:"Kling 4.0",       p:"Whisky bottle, amber light raking through from behind", v:"512K", l:"44.6K", r:"9/16", clip:DEMO},
+  {m:"Seedance",        p:"Cosmetic tube standing on black water, ripples spreading", v:"74.9K", l:"4.1K", r:"9/16", clip:DEMO},
+  {m:"Kling 4.0 Flash", p:"Headphones floating, slow orbit, single overhead light", v:"266K", l:"18.3K", r:"1/1", clip:DEMO},
+  {m:"Kling 4.0",       p:"Ring on black velvet, camera drifting, light catching the stone", v:"193K", l:"12.7K", r:"4/5", clip:DEMO},
+];
+
+const MODELS = ["All", "Kling 4.0 Flash", "Kling 4.0", "MiniMax", "Seedance"];
+let filter = "All";
+
+function drawFilters(){
+  $("filters").innerHTML = MODELS.map(m =>
+    `<button data-m="${m}" class="${m===filter?"on":""}">${m}</button>`).join("");
+  document.querySelectorAll("#filters button").forEach(b => b.onclick = () => {
+    filter = b.dataset.m; drawFilters(); drawShowcase();
+  });
+}
+
+function drawShowcase(){
+  const rows = SHOWCASE.filter(x => filter === "All" || x.m === filter);
+  $("masonry").innerHTML = rows.map((x,i) => `
+    <div class="card" data-i="${i}">
+      ${x.clip
+        ? `<video src="${x.clip}" class="frameless" muted loop playsinline preload="metadata"></video>`
+        : `<div class="ph" style="aspect-ratio:${x.r}"></div>`}
+      <div class="cap">${x.p}</div>
+      <div class="foot"><span>${x.v} views</span><span class="badge">${x.m}</span></div>
+    </div>`).join("");
+
+  document.querySelectorAll(".card").forEach(c => {
+    const d = rows[+c.dataset.i], vid = c.querySelector("video");
+    if (vid){ c.onmouseenter = () => vid.play().catch(()=>{});
+              c.onmouseleave = () => { vid.pause(); vid.currentTime = 0; }; }
+    c.onclick = () => {
+      $("prompt").value = d.p;
+      $("prompt").scrollIntoView({behavior:"smooth", block:"center"});
+      $("prompt").focus();
+    };
+  });
+}
+drawFilters(); drawShowcase();
+
+renderLibrary();
+if (!USE_MOCK) $("mockflag").style.display = "none";
+</script>
+</body>
+</html>

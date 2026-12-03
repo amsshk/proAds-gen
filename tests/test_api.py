@@ -179,5 +179,33 @@ for uid, wid, want in [
 ]:
     check(f"owns({uid!r}, ...{wid[-36:-32]}) == {want}", api.owns(wid, uid) is want)
 
+print("api: CORS is dev-only")
+import importlib
+def reload_api(env):
+    old = dict(os.environ)
+    for k in ("PROADS_DEV_ORIGIN","PROADS_ENV"): os.environ.pop(k, None)
+    os.environ.update(env)
+    try:
+        return importlib.reload(api), None
+    except RuntimeError as e:
+        return None, e
+    finally:
+        os.environ.clear(); os.environ.update(old)
+
+m,_ = reload_api({})
+check("no dev origin -> no CORS headers", m._cors() == [])
+
+m,_ = reload_api({"PROADS_DEV_ORIGIN":"http://localhost:8081"})
+hdrs = dict(m._cors())
+check("dev origin -> allow-origin echoed",
+      hdrs.get(b"access-control-allow-origin") == b"http://localhost:8081")
+check("dev origin -> vary: origin", hdrs.get(b"vary") == b"origin")
+check("no wildcard origin", b"*" not in hdrs.get(b"access-control-allow-origin", b""))
+
+m,err = reload_api({"PROADS_DEV_ORIGIN":"http://evil","PROADS_ENV":"production"})
+check("dev origin in production refuses to start", m is None and isinstance(err, RuntimeError))
+
+reload_api({})   # leave the module clean
+
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

@@ -1,0 +1,109 @@
+# Full stack, fake provider, no spend.
+#
+#   docker compose -f docker-compose.dev.yml up --build
+#   open http://localhost:8081
+#
+# What runs: Postgres, Temporal, the real worker, the real api.py, and
+# the studio UI. The ONLY fake is the provider and object storage --
+# every other piece is the production code path, so a bug in the
+# workflow, the ledger or the HTTP layer shows up here.
+#
+# GENERATION_MODE=fake is set on every service that could reach a
+# provider. runtime.py fails closed if it is missing, so a container
+# that loses this variable refuses to start rather than calling Kling.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: proads
+    ports: ["5433:5432"]          # 5433 on the host, so it cannot collide
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d proads"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    tmpfs:
+      - /var/lib/postgresql/data  # throwaway: every up starts clean
+
+  temporal:
+    image: temporalio/auto-setup:1.24.2
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PWD: postgres
+      POSTGRES_SEEDS: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports: ["7233:7233"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health",
+             "--address", "temporal:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  temporal-ui:
+    image: temporalio/ui:2.26.2
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:8080
+    depends_on: [temporal]
+    ports: ["8233:8080"]          # workflow inspector
+
+  migrate:
+    build: {context: ., dockerfile: Dockerfile.dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GENERATION_MODE: fake
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/proads
+    command: ["python3", "scripts/dev_seed.py"]
+
+  worker:
+    build: {context: ., dockerfile: Dockerfile.dev}
+    depends_on:
+      temporal:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      GENERATION_MODE: fake
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/proads
+      TEMPORAL_ADDRESS: temporal:7233
+      TASK_QUEUE: generation
+      FAKE_S3_ROOT: /tmp/fake-r2
+      R2_BUCKET: fake-bucket
+      R2_PUBLIC_BASE: http://localhost:8081/fake-assets
+    command: ["python3", "worker.py"]
+
+  api:
+    build: {context: ., dockerfile: Dockerfile.dev}
+    depends_on:
+      temporal:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      GENERATION_MODE: fake
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/proads
+      TEMPORAL_ADDRESS: temporal:7233
+      # Dev session stand-in. api.py refuses this when PROADS_ENV is
+      # production, so it cannot be left on by accident.
+      PROADS_DEV_USER_ID: "00000000-0000-0000-0000-000000000001"
+      # The UI is served from :8081, so the API must allow that origin.
+      # api.py refuses to start if this is set with PROADS_ENV=production.
+      PROADS_DEV_ORIGIN: "http://localhost:8081"
+    ports: ["8080:8080"]
+    command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8080"]
+
+  ui:
+    image: python:3.11-slim
+    working_dir: /ui
+    volumes: ["./ui:/ui:ro"]
+    ports: ["8081:8081"]
+    command: ["python3", "-m", "http.server", "8081"]
