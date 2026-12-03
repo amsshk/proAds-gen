@@ -167,12 +167,23 @@ try:
 except P.ProviderRejected: check("unknown model refused", True)
 os.environ["CF_IMAGE_MODEL"] = "flux-schnell"
 
-for var in ("CF_ACCOUNT_ID", "CF_API_TOKEN"):
-    keep = os.environ.pop(var)
-    try:
-        P.CloudflareClient(); check(f"missing {var} refused", False)
-    except P.ProviderRejected: check(f"missing {var} refused", True)
-    os.environ[var] = keep
+keep = os.environ.pop("CF_API_TOKEN")
+try:
+    P.CloudflareClient(); check("missing CF_API_TOKEN refused", False)
+except P.ProviderRejected: check("missing CF_API_TOKEN refused", True)
+os.environ["CF_API_TOKEN"] = keep
+
+# the account id is not a secret and defaults, so only the token is needed
+keep = os.environ.pop("CF_ACCOUNT_ID")
+c2 = P.CloudflareClient()
+check("account id defaults when unset",
+      c2.account == P.CloudflareClient.DEFAULT_ACCOUNT)
+check("default account appears in the url",
+      P.CloudflareClient.DEFAULT_ACCOUNT in c2._url())
+os.environ["CF_ACCOUNT_ID"] = "other-acct"
+check("env still overrides the default",
+      P.CloudflareClient().account == "other-acct")
+os.environ["CF_ACCOUNT_ID"] = keep
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

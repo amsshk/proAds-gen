@@ -264,14 +264,20 @@ class CloudflareClient:
     # Cloudflare's FLUX binding caps steps; more is refused, not slower.
     MAX_STEPS = 8
 
+    # The account id is not a secret -- it appears in every Workers AI
+    # and R2 URL -- so it is defaulted here. Only CF_API_TOKEN has to be
+    # provided, which keeps the one real secret to a single field.
+    # Override with CF_ACCOUNT_ID if the account ever changes.
+    DEFAULT_ACCOUNT = "90438f7e79e2ba40edeeccd1efcfb93c"
+
     def __init__(self) -> None:
-        self.account = os.environ.get("CF_ACCOUNT_ID", "")
+        self.account = os.environ.get("CF_ACCOUNT_ID") or self.DEFAULT_ACCOUNT
         self.token = os.environ.get("CF_API_TOKEN", "")
         self.model = os.environ.get("CF_IMAGE_MODEL", "flux-schnell")
         if self.model not in self.MODELS:
             raise ProviderRejected(f"unknown Cloudflare model: {self.model}")
-        if not self.account or not self.token:
-            raise ProviderRejected("CF_ACCOUNT_ID and CF_API_TOKEN are required")
+        if not self.token:
+            raise ProviderRejected("CF_API_TOKEN is required")
 
     def _url(self) -> str:
         return (f"https://api.cloudflare.com/client/v4/accounts/{self.account}"
