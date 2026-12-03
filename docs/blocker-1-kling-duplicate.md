@@ -39,6 +39,20 @@ secret key. The script does this itself, with no extra dependency.
 A reseller or gateway may hand out a signed token instead; pass
 `KLING_API_TOKEN` and it is used as-is.
 
+## Image mode (cheap)
+
+Kling documents `external_task_id` uniqueness as per-ACCOUNT, not
+per-endpoint, so the image endpoint answers the same question for a
+fraction of the price:
+
+    KLING_PROBE_MODE=image KLING_MODEL=<the image model on your account> \
+        python3 scripts/kling_duplicate_probe.py --i-accept-the-charge
+
+Strong evidence, not conclusive. Confirm on video before relying on
+`REJECTS_DUPLICATE_ID` in production. Useful when the account holds an
+image-only resource pack, which is what a Kling "flagship trial" pack
+turned out to be.
+
 ## Running it
 
 Keep the secret out of shell history by reading it with hidden input:

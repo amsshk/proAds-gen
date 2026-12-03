@@ -54,7 +54,17 @@ VALID_MODELS = {
     "kling-v2-6": (5, 10),
     "kling-v3": tuple(range(3, 16)),
 }
-MODEL = os.environ.get("KLING_MODEL", "kling-v3")
+# Image mode answers the same question far more cheaply. Kling documents
+# external_task_id uniqueness as per-ACCOUNT, not per-endpoint, so a
+# duplicate rejection on images is strong evidence for video too --
+# strong, not conclusive. Confirm on video before going live.
+MODE = os.environ.get("KLING_PROBE_MODE", "video").strip().lower()
+IMAGE_PATH = "/v1/images/generations"
+VIDEO_PATH = "/v1/videos/text2video"
+
+MODEL = os.environ.get(
+    "KLING_MODEL", "kling-v3" if MODE == "video" else "kling-v4"
+)
 
 # 720p is the floor; there is no 480p. std mode is the cheap tier.
 DURATION = os.environ.get("KLING_TEST_DURATION",
@@ -133,18 +143,29 @@ def dump(label: str, r: httpx.Response) -> dict:
 
 
 def submit(client: httpx.Client, token: str, external_task_id: str, n: int) -> dict:
-    body = {
-        "model_name": MODEL,
-        "prompt": PROMPT,
-        "duration": DURATION,
-        "aspect_ratio": "16:9",
-        "mode": "std",
-        "options": {"external_task_id": external_task_id},
-    }
+    if MODE == "image":
+        path = IMAGE_PATH
+        body = {
+            "model_name": MODEL,
+            "prompt": PROMPT,
+            "n": 1,
+            "aspect_ratio": "16:9",
+            "external_task_id": external_task_id,
+        }
+    else:
+        path = VIDEO_PATH
+        body = {
+            "model_name": MODEL,
+            "prompt": PROMPT,
+            "duration": DURATION,
+            "aspect_ratio": "16:9",
+            "mode": "std",
+            "options": {"external_task_id": external_task_id},
+        }
     log(f"submission {n}/{MAX_SUBMISSIONS}, external_task_id={external_task_id}")
     log(f"    request: {json.dumps(body)}")
     r = client.post(
-        f"{BASE}/v1/videos/text2video",
+        f"{BASE}{path}",
         json=body,
         headers={"Authorization": f"Bearer {token}",
                  "Content-Type": "application/json"},
@@ -156,7 +177,7 @@ def submit(client: httpx.Client, token: str, external_task_id: str, n: int) -> d
 def query(client: httpx.Client, token: str, external_task_id: str) -> dict:
     log(f"querying by external_task_ids={external_task_id}")
     r = client.get(
-        f"{BASE}/v1/videos/text2video",
+        f"{BASE}{IMAGE_PATH if MODE == 'image' else VIDEO_PATH}",
         params={"external_task_ids": external_task_id},
         headers={"Authorization": f"Bearer {token}"},
         timeout=httpx.Timeout(30),
@@ -175,13 +196,21 @@ def main() -> int:
         print("REFUSING: pass --i-accept-the-charge. This calls a paid API.")
         return 2
 
-    if MODEL not in VALID_MODELS:
+    if MODE not in ("video", "image"):
+        print(f"REFUSING: KLING_PROBE_MODE must be 'video' or 'image', got {MODE!r}")
+        return 2
+
+    if MODE == "image":
+        log("IMAGE MODE: testing the duplicate-id rule on the image endpoint.")
+        log("Kling documents external_task_id uniqueness per ACCOUNT, so this")
+        log("is strong evidence for video too -- but confirm on video before")
+        log("relying on it in production.")
+    elif MODEL not in VALID_MODELS:
         print(f"REFUSING: KLING_MODEL={MODEL!r} is not a known model. "
               f"Valid: {', '.join(sorted(VALID_MODELS))}")
         return 2
-    allowed = VALID_MODELS[MODEL]
-    if int(DURATION) not in allowed:
-        print(f"REFUSING: {MODEL} accepts durations {allowed}, "
+    elif int(DURATION) not in VALID_MODELS[MODEL]:
+        print(f"REFUSING: {MODEL} accepts durations {VALID_MODELS[MODEL]}, "
               f"not {DURATION}. v2 models are 5 or 10 only.")
         return 2
 
@@ -195,7 +224,11 @@ def main() -> int:
 
     log("=" * 62)
     log("Kling duplicate external_task_id probe (BLOCKER 1)")
-    log(f"base={BASE} model={MODEL} duration={DURATION}s resolution=720p(std)")
+    if MODE == "image":
+        log(f"base={BASE} mode=IMAGE model={MODEL} path={IMAGE_PATH}")
+    else:
+        log(f"base={BASE} mode=VIDEO model={MODEL} duration={DURATION}s "
+            f"resolution=720p(std) path={VIDEO_PATH}")
     log(f"external_task_id={external_task_id}")
     log(f"hard cap: {MAX_SUBMISSIONS} submissions")
     log("=" * 62)
