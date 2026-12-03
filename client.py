@@ -1,8 +1,18 @@
-"""How the API layer starts a generation and reads its status."""
+"""How the API layer starts a generation and reads its status.
+
+The workflow id IS the idempotency key, so it must be derived from the
+customer's request, never generated per call. A uuid4 here would let a
+double-clicked Generate button start two workflows -- two holds, two
+billable generations -- and the database invariant would not catch it,
+because they would be two different idem_keys.
+"""
+import hashlib
+import json
 import os
-import uuid
 
 from temporalio.client import Client
+from temporalio.common import WorkflowIDReusePolicy
+from temporalio.service import RPCError, RPCStatusCode
 
 from workflows import GenerateRequest, GenerateVideoWorkflow
 
@@ -16,20 +26,55 @@ async def connect() -> Client:
     )
 
 
-async def start_generation(client: Client, req: GenerateRequest) -> str:
-    """Returns the workflow id, which IS the idempotency key.
+def derive_workflow_id(req: GenerateRequest, request_token: str) -> str:
+    """Stable id for one customer intent.
 
-    Pass a caller-supplied id to make the whole generation idempotent at the
-    API layer too: a duplicate POST from a double-clicked button then attaches
-    to the running workflow instead of starting a second one.
+    request_token is minted by the browser when the Generate form is rendered
+    (a uuid in a hidden field) and resent unchanged on every submit of that
+    form. A double click, a retried fetch, or a refresh-and-resubmit all
+    carry the same token, so they all resolve to the same workflow.
+
+    The request body is folded in so that editing the prompt and pressing
+    Generate again is correctly a NEW generation, not a duplicate.
     """
-    workflow_id = f"gen-{req.user_id}-{uuid.uuid4()}"
-    await client.start_workflow(
-        GenerateVideoWorkflow.run,
-        req,
-        id=workflow_id,
-        task_queue=TASK_QUEUE,
+    body = json.dumps(
+        {
+            "prompt": req.prompt,
+            "provider": req.provider,
+            "seconds": req.seconds,
+            "resolution": req.resolution,
+            "aspect": req.aspect,
+            "image_url": req.image_url,
+        },
+        sort_keys=True,
     )
+    digest = hashlib.sha256(f"{request_token}|{body}".encode()).hexdigest()[:32]
+    return f"gen-{req.user_id}-{digest}"
+
+
+async def start_generation(client: Client, req: GenerateRequest, request_token: str) -> str:
+    """Idempotent start. Returns the workflow id.
+
+    A second call with the same token and body attaches to the running
+    workflow instead of starting a second one.
+    """
+    workflow_id = derive_workflow_id(req, request_token)
+    try:
+        await client.start_workflow(
+            GenerateVideoWorkflow.run,
+            req,
+            id=workflow_id,
+            task_queue=TASK_QUEUE,
+            # REJECT_DUPLICATE: the id may never be reused, even after the
+            # first run finishes. Without this, a resubmit after completion
+            # would start a second paid generation under the same id.
+            id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+        )
+    except RPCError as e:
+        if e.status is RPCStatusCode.ALREADY_EXISTS:
+            # Duplicate click. The first workflow owns this generation.
+            return workflow_id
+        raise
     return workflow_id
 
 
