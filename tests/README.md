@@ -1,0 +1,39 @@
+# Backend tests
+
+Phase 1: prove the engine against a real Postgres with a fake provider.
+Zero provider calls, zero spend.
+
+## What these run
+
+`test_suite.py` drives the activity SQL in the order `workflows.py` drives
+it, against a live database, including the failure, replay and
+reconciliation paths. `fake_provider.py` scripts the provider's behaviour
+(ok, timeout-after-acceptance, connect-timeout, definitive rejection,
+duplicate-id rejection, eventually-consistent listing).
+
+`harness.py` issues the SQL through `psql` rather than `asyncpg`, because
+the sandbox these were written in had no package-registry access. The SQL
+is copied verbatim from `activities.py`. One psql quirk is handled: it
+prints a command tag such as `INSERT 0 0` when a RETURNING clause yields no
+row, where `asyncpg.fetchrow` returns None.
+
+## Running
+
+    initdb -D /tmp/pgdata -U postgres --auth=trust
+    pg_ctl -D /tmp/pgdata -o "-k /tmp/pgrun -p 5433" start
+    createdb -h /tmp/pgrun -p 5433 -U postgres proads
+    psql -h /tmp/pgrun -p 5433 -U postgres -d proads -f ../schema.sql
+    python3 test_suite.py
+
+Expects a fresh database. Rerunning without recreating it will fail the
+global accounting checks, which assume they see only this run's rows.
+
+## Still unproven
+
+These exercise the data layer, not the Python or Temporal wiring.
+`activities.py` and `workflows.py` have never executed — `asyncpg` and
+`temporalio` could not be installed. Before paid production, run the real
+worker against a real Temporal and database.
+
+R2 upload is not covered: no S3-compatible endpoint was reachable.
+`store_output`'s head-then-upload retry path is unexercised.

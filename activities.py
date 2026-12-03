@@ -138,15 +138,28 @@ async def settle_hold(hold_id: int, amount: int, idem_key: str) -> int:
                     )
                 return settled
 
-            await conn.execute(
+            # The ledger row is keyed on idem_key, so a replay cannot write
+            # it twice. The balance decrement is guarded by the same row:
+            # it only runs when this statement actually inserted.
+            wrote = await conn.fetchval(
                 """
                 INSERT INTO credit_ledger (idem_key, user_id, delta, reason)
                 SELECT $1, user_id, -$2, 'generation'
                   FROM credit_holds WHERE hold_id = $3
                 ON CONFLICT (idem_key) DO NOTHING
+                RETURNING id
                 """,
                 idem_key, amount, hold_id,
             )
+            if wrote is not None:
+                await conn.execute(
+                    """
+                    UPDATE user_credits SET balance = balance - $2
+                     WHERE user_id = (SELECT user_id FROM credit_holds
+                                       WHERE hold_id = $1)
+                    """,
+                    hold_id, amount,
+                )
             return settled
 
 
