@@ -70,6 +70,9 @@ jobs:
       - name: 3. switch suite
         run: python3 tests/test_switch.py
 
+      - name: 3b. kling client response handling
+        run: python3 tests/test_kling_client.py
+
       - name: 4. real worker run under Temporal
         run: python3 tests/test_worker.py
 

@@ -35,12 +35,45 @@ class TaskStatus:
 
 
 class KlingClient:
-    """api.klingai.com. Resolution floor is 720p; there is no 480p."""
+    """Kling 4.0 family (api-singapore.klingai.com).
 
-    BASE = os.environ.get("KLING_BASE_URL", "https://api.klingai.com")
+    Kling runs two API designs side by side. The 4.0 family puts the model
+    version in the PATH and has no model_name field; everything v3 and older
+    takes model_name against /v1/videos/text2video. This client speaks the
+    4.0 shape, because that is what the account's resource pack covers.
+    Sending model_name to a 4.0 endpoint returns code 1203, which reads as
+    "model unavailable" but actually means "wrong API".
+
+    Duplicate external_task_id behaviour was verified live on 2026-12-03:
+    rejected with HTTP 400, code 1201. See docs/blocker-1-kling-duplicate.md.
+    """
+
+    BASE = os.environ.get("KLING_BASE_URL", "https://api-singapore.klingai.com")
+
+    # Endpoint per model. 4.0 Flash is 720p only, 3-20s; 4.0 is 3-30s.
+    PATHS = {
+        "kling-4.0-flash": "/text-to-video/kling-4.0-flash",
+        "kling-4.0": "/text-to-video/kling-4.0",
+    }
+    IMAGE_PATHS = {
+        "kling-4.0-flash": "/image-to-video/kling-4.0-flash",
+        "kling-4.0": "/image-to-video/kling-4.0",
+    }
+
+    # code 1201: external_task_id already exists -> authoritative proof the
+    # provider already accepted this submission.
+    DUPLICATE_CODE = 1201
+    # Business rejections. Retrying these costs money and changes nothing.
+    FINAL_CODES = {1102, 1103, 1203, 1301, 1302, 1303, 1304}
 
     def __init__(self) -> None:
         self._token = os.environ["KLING_API_TOKEN"]
+        self._model = os.environ.get("KLING_MODEL", "kling-4.0-flash")
+        if self._model not in self.PATHS:
+            raise ProviderRejected(
+                f"unknown Kling 4.0 model {self._model!r}; "
+                f"expected one of {', '.join(self.PATHS)}"
+            )
 
     def _headers(self) -> dict:
         return {
@@ -48,73 +81,86 @@ class KlingClient:
             "Content-Type": "application/json",
         }
 
+    def _check(self, payload: dict, status: int) -> None:
+        """Kling can return HTTP 200 with a non-zero body code."""
+        code = payload.get("code")
+        msg = payload.get("message", "")
+        if code == self.DUPLICATE_CODE or "already exists" in str(msg).lower():
+            raise DuplicateExternalId(f"{code}: {msg}")
+        if code in self.FINAL_CODES:
+            raise ProviderRejected(f"{code}: {msg}")
+        if status >= 400 or (code not in (0, None)):
+            # Unknown failure. Treat as transient so the caller decides.
+            raise RuntimeError(f"HTTP {status} code={code} {msg}")
+
     async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
+        path = (self.IMAGE_PATHS if req.image_url else self.PATHS)[self._model]
         body = {
-            "model_name": os.environ.get("KLING_MODEL", "kling-v1-6"),
             "prompt": req.prompt,
-            "duration": str(req.seconds),
-            "aspect_ratio": req.aspect,
-            "mode": "std",
+            "settings": {
+                "resolution": req.resolution,
+                "aspect_ratio": req.aspect,
+                "duration": int(req.seconds),
+            },
             "options": {"external_task_id": external_task_id},
         }
         if req.image_url:
             body["image"] = req.image_url
 
         async with httpx.AsyncClient(timeout=SUBMIT_TIMEOUT) as c:
-            r = await c.post(
-                f"{self.BASE}/v1/videos/text2video",
-                json=body,
-                headers=self._headers(),
-            )
-
-        if r.status_code == 400:
-            payload = r.json()
-            # Code 1201 is reported as the duplicate-external-id rejection.
-            # BLOCKER 1: confirm this against the live API before relying on it.
-            if payload.get("code") == 1201 or "already exists" in str(payload).lower():
-                raise DuplicateExternalId(str(payload))
-            raise ProviderRejected(str(payload))
-        if r.status_code in (401, 403):
-            raise ProviderRejected(f"auth: {r.status_code} {r.text}")
-        r.raise_for_status()           # 5xx and timeouts propagate as uncertain
-
-        return r.json()["data"]["task_id"]
+            r = await c.post(f"{self.BASE}{path}", json=body,
+                             headers=self._headers())
+        payload = _json(r)
+        self._check(payload, r.status_code)
+        task_id = (payload.get("data") or {}).get("id")
+        if not task_id:
+            raise RuntimeError(f"accepted but no data.id: {payload}")
+        return task_id
 
     async def status(self, provider_job_id: str) -> TaskStatus:
         async with httpx.AsyncClient(timeout=POLL_TIMEOUT) as c:
-            r = await c.get(
-                f"{self.BASE}/v1/videos/text2video/{provider_job_id}",
-                headers=self._headers(),
-            )
-        r.raise_for_status()
-        data = r.json()["data"]
-        state = data.get("task_status")
-        if state == "succeed":
-            videos = data.get("task_result", {}).get("videos", [])
-            if not videos:
-                raise ProviderRejected("succeeded with no video")
-            return TaskStatus(True, False, videos[0]["url"])
+            r = await c.get(f"{self.BASE}/tasks",
+                            params={"task_ids": provider_job_id},
+                            headers=self._headers())
+        payload = _json(r)
+        self._check(payload, r.status_code)
+        rows = payload.get("data") or []
+        if not rows:
+            raise RuntimeError(f"task {provider_job_id} not found")
+        return self._to_status(rows[0])
+
+    @staticmethod
+    def _to_status(row: dict) -> TaskStatus:
+        state = row.get("status")
+        if state == "succeeded":
+            for out in row.get("outputs") or []:
+                if out.get("type") == "video" and out.get("url"):
+                    return TaskStatus(True, False, out["url"])
+            raise ProviderRejected("succeeded with no video output")
         if state == "failed":
-            return TaskStatus(True, True, detail=data.get("task_status_msg", ""))
+            return TaskStatus(True, True, detail=row.get("message", ""))
         return TaskStatus(False, False)
 
     async def find_by_external_id(self, external_task_id: str) -> str | None:
-        """Kling's documented recovery path: query by external_task_ids."""
+        """Kling's documented recovery path. Never pass task_ids with this."""
         async with httpx.AsyncClient(timeout=POLL_TIMEOUT) as c:
-            r = await c.get(
-                f"{self.BASE}/v1/videos/text2video",
-                params={"external_task_ids": external_task_id},
-                headers=self._headers(),
-            )
+            r = await c.get(f"{self.BASE}/tasks",
+                            params={"external_task_ids": external_task_id},
+                            headers=self._headers())
         if r.status_code == 404:
             return None
-        r.raise_for_status()
-        rows = r.json().get("data") or []
-        for row in rows:
-            info = row.get("task_info") or {}
-            if info.get("external_task_id") == external_task_id:
-                return row["task_id"]
+        payload = _json(r)
+        for row in payload.get("data") or []:
+            if row.get("external_id") == external_task_id:
+                return row.get("id")
         return None
+
+
+def _json(r: httpx.Response) -> dict:
+    try:
+        return r.json()
+    except Exception:
+        raise RuntimeError(f"HTTP {r.status_code}, non-JSON body: {r.text[:200]}")
 
 
 class MiniMaxClient:

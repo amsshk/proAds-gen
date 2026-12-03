@@ -70,14 +70,16 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
 
 # What each provider actually offers. Kling's floor is 720p -- there is no
 # 480p tier, so quoting one would price a product the provider cannot make.
+# Kling 4.0 Flash is 720p only; 4.0 adds 1080p in pro mode. The entry
+# below is for the model KLING_MODEL selects in providers.py -- keep the
+# two in step, or the workflow will quote a tier the provider refuses.
 PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
-    "kling": ("720p", "1080p"),
+    "kling": ("720p",),
     "minimax": ("720p", "1080p"),
     "seedance": ("720p", "1080p"),
 }
 
-# 720p is the baseline, priced at 1.0. Revisit once blocker 1 confirms the
-# real tiers and per-second rates.
+# 720p is the baseline, priced at 1.0.
 RESOLUTION_MULTIPLIER: dict[str, float] = {
     "720p": 1.0,
     "1080p": 1.7,

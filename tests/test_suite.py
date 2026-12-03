@@ -396,15 +396,15 @@ for name, sql in STATEMENTS.items():
         check(f"infers types: {name}", False, (first[0] if first else e.msg)[:70])
 
 print("\n--- 21. pricing: no quote for a tier the provider does not offer")
-for bad in ("480p", "360p", "4k"):
+for bad in ("480p", "360p", "4k", "1080p"):
     try:
         H.quote_credits("kling", 5, bad)
         check(f"{bad} quote refused", False, "a quote was produced")
     except H.QuoteRefused as e:
         check(f"{bad} quote refused", "UnsupportedResolution" in str(e), str(e))
 check("720p quote is the baseline", H.quote_credits("kling", 5, "720p") == 45)
-check("1080p costs more than 720p",
-      H.quote_credits("kling", 5, "1080p") > H.quote_credits("kling", 5, "720p"))
+check("1080p costs more than 720p (minimax, which offers it)",
+      H.quote_credits("minimax", 5, "1080p") > H.quote_credits("minimax", 5, "720p"))
 check("3s is cheaper than 5s",
       H.quote_credits("kling", 3, "720p") < H.quote_credits("kling", 5, "720p"))
 for bad_dur in (0, 2, 20):

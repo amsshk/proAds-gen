@@ -170,7 +170,7 @@ def escalate(idem_key):
 
 
 PROVIDER_RESOLUTIONS = {
-    "kling": ("720p", "1080p"),
+    "kling": ("720p",),
     "minimax": ("720p", "1080p"),
     "seedance": ("720p", "1080p"),
 }
