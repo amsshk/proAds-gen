@@ -1,0 +1,41 @@
+# Local verification. No GitHub, no CI vendor, no billing.
+#   docker compose -f docker-compose.test.yml up --abort-on-container-exit
+# Exit code 0 means every suite passed.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: proads
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    tmpfs:
+      - /var/lib/postgresql/data      # throwaway; nothing survives the run
+
+  verify:
+    image: python:3.11-slim
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GENERATION_MODE: fake
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/proads
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: proads
+      FAKE_S3_ROOT: /tmp/fake-r2
+      R2_BUCKET: fake-bucket
+      R2_PUBLIC_BASE: file:///tmp/fake-r2
+    volumes:
+      - .:/app:ro
+      - verify-out:/out
+    working_dir: /app
+    command: ["bash", "/app/scripts/verify.sh"]
+
+volumes:
+  verify-out:

@@ -70,8 +70,11 @@ test confirms it, treat `REJECTS_DUPLICATE_ID` as unproven and run Kling as
 
 ## Tests
 
-    cd tests && python3 test_client.py      # no database needed
-    # see tests/README.md for the Postgres suite
+    docker compose -f docker-compose.test.yml up --abort-on-container-exit
+
+Runs all four suites against a throwaway Postgres with
+GENERATION_MODE=fake. Exit 0 means everything passed. No provider calls,
+no spend, no GitHub needed. See `docs/verifying.md`.
 
 61 database checks and 19 client checks pass. See `tests/README.md` for
 what is and is not covered.
