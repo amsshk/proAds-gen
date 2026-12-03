@@ -10,9 +10,18 @@ import hashlib
 import json
 import os
 
-from temporalio.client import Client, WorkflowAlreadyStartedError
+from temporalio.client import Client
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
+
+# WorkflowAlreadyStartedError lives in temporalio.exceptions on the pinned
+# 1.7.0 and is re-exported from temporalio.client on some later versions.
+# Import from exceptions first so the pin works, and fall back so a
+# deliberate bump does not break on this line.
+try:
+    from temporalio.exceptions import WorkflowAlreadyStartedError
+except ImportError:                                   # pragma: no cover
+    from temporalio.client import WorkflowAlreadyStartedError
 
 from workflows import GenerateRequest, GenerateVideoWorkflow
 

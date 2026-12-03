@@ -26,6 +26,11 @@ done
 echo "no real credentials present — safe to proceed"
 echo
 
+echo "--- dependencies (git and psql first, so the SHA below is real)"
+apt-get -qq update >/dev/null 2>&1
+apt-get -qq install -y postgresql-client git >/dev/null 2>&1
+
+echo
 echo "--- commit under test"
 git config --global --add safe.directory /app 2>/dev/null
 SHA=$(git rev-parse HEAD 2>/dev/null || echo "unknown")
@@ -34,9 +39,7 @@ echo "parent: $(git rev-parse HEAD^ 2>/dev/null || echo unknown)"
 git log --oneline -3 2>/dev/null || true
 echo
 
-echo "--- dependencies"
-apt-get -qq update >/dev/null 2>&1
-apt-get -qq install -y postgresql-client git >/dev/null 2>&1
+echo "--- python packages"
 pip install -q --no-cache-dir -r /app/requirements.txt
 pip freeze > /out/run-freeze.txt
 echo "pinned deps installed; freeze written to /out/run-freeze.txt"
