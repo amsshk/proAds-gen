@@ -4,12 +4,21 @@ in the sequence workflows.py drives, with a fake provider.
 No asyncpg available in this sandbox, so statements go through psql.
 The SQL itself is copied verbatim from activities.py.
 """
-import json
+import os
 import subprocess
-import uuid
 
-PSQL = ["psql", "-q", "-h", "/tmp/pgrun", "-p", "5433", "-U", "postgres",
-        "-d", "proads", "-v", "ON_ERROR_STOP=1", "-At"]
+# Connection comes from the environment so the same suite runs locally
+# against a socket and in CI against a service container.
+_DSN = os.environ.get("DATABASE_URL")
+if _DSN:
+    PSQL = ["psql", "-q", _DSN, "-v", "ON_ERROR_STOP=1", "-At"]
+else:
+    PSQL = ["psql", "-q",
+            "-h", os.environ.get("PGHOST", "/tmp/pgrun"),
+            "-p", os.environ.get("PGPORT", "5433"),
+            "-U", os.environ.get("PGUSER", "postgres"),
+            "-d", os.environ.get("PGDATABASE", "proads"),
+            "-v", "ON_ERROR_STOP=1", "-At"]
 
 import re
 # psql prints a command tag ("INSERT 0 0") when a RETURNING clause yields no

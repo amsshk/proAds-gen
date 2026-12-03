@@ -1,0 +1,91 @@
+name: verify
+
+# Zero-spend verification. GENERATION_MODE=fake throughout, so no provider
+# is called and nothing is written to R2. Produces the logs, exit codes and
+# tested SHA that an independent reviewer needs.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: proads
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      GENERATION_MODE: fake
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/proads
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: proads
+      FAKE_S3_ROOT: /tmp/fake-r2
+      R2_BUCKET: fake-bucket
+      R2_PUBLIC_BASE: file:///tmp/fake-r2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record the tested commit and its ancestry
+        run: |
+          echo "SHA: $(git rev-parse HEAD)"
+          echo "parent: $(git rev-parse HEAD^)"
+          git log --oneline -3
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pinned dependencies only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip freeze | tee run-freeze.txt
+
+      - name: Apply schema
+        run: psql "$DATABASE_URL" -f schema.sql
+
+      - name: 1. database suite
+        working-directory: tests
+        run: python3 test_suite.py
+
+      - name: 2. client suite
+        run: python3 tests/test_client.py
+
+      - name: 3. switch suite
+        run: python3 tests/test_switch.py
+
+      - name: 4. real worker run under Temporal
+        run: python3 tests/test_worker.py
+
+      - name: Prove zero spend
+        if: always()
+        run: |
+          echo "GENERATION_MODE=$GENERATION_MODE"
+          echo "--- any real provider credential present?"
+          env | grep -E '^(KLING|MINIMAX|R2_ACCESS|R2_SECRET)' || echo "none set"
+          echo "--- objects written by the fake S3:"
+          find /tmp/fake-r2 -type f 2>/dev/null || echo "none"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-evidence
+          path: |
+            run-freeze.txt
