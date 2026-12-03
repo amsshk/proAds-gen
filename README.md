@@ -7,8 +7,9 @@ settle-or-refund.
 ## Status
 
 Both provider blockers are closed against the live Kling 4.0 API.
-Remaining before paid production: a real worker run against Temporal,
-Postgres and R2 with live credentials, and MiniMax is still unverified.
+Remaining before paid production: the first live end-to-end generation
+(`scripts/live_generate.py`, see `docs/live-run.md`), and MiniMax, which
+is still unverified against its API.
 
 Blocking before paid production:
 1. ~~Verify Kling's duplicate `external_task_id` behaviour.~~ **CLOSED
