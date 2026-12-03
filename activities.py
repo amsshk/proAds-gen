@@ -2,17 +2,29 @@
 
 Two rules, without exception:
 
-  1. Every activity may run more than once. Make it idempotent, keyed on
-     idem_key (which is the Temporal workflow_id).
+  1. Every activity may run more than once. Idempotent, keyed on idem_key
+     (which is the Temporal workflow_id).
   2. Before any call that costs money, commit a durable record first, so a
      crash between the call and its response still leaves evidence to
      reconcile from.
-
-All bodies are stubs. Implement against schema.sql.
 """
+import asyncio
+import os
 from dataclasses import dataclass
 
+import asyncpg
+import boto3
+import httpx
+from botocore.config import Config
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+import db
+from providers import (
+    DuplicateExternalId,
+    ProviderRejected,
+    client_for,
+)
 
 
 # --------------------------------------------------------------------------
@@ -28,13 +40,13 @@ class HoldResult:
 @dataclass
 class SubmitOutcome:
     provider_job_id: str | None
-    duplicate_rejected: bool = False   # provider refused the external id as existing
+    duplicate_rejected: bool = False
 
 
 @dataclass
 class ReconcileOutcome:
     provider_job_id: str | None
-    evidence: str = ""                 # recorded on the authorization row
+    evidence: str = ""
 
 
 # --------------------------------------------------------------------------
@@ -42,45 +54,111 @@ class ReconcileOutcome:
 # --------------------------------------------------------------------------
 
 @activity.defn
-async def hold_credits(user_id: str, amount: int, idem_key: str) -> HoldResult:
-    """Reserve `amount` credits. Idempotent on idem_key.
+async def hold_credits(
+    user_id: str, amount: int, idem_key: str, provider: str, quoted: int
+) -> HoldResult:
+    p = await db.pool()
+    async with p.acquire() as conn:
+        async with conn.transaction():
+            # The generations row is the parent of every other row for this
+            # request, so it must exist before the hold.
+            await conn.execute(
+                """
+                INSERT INTO generations
+                       (idem_key, user_id, provider, quoted_credits)
+                VALUES ($1, $2::uuid, $3, $4)
+                ON CONFLICT (idem_key) DO NOTHING
+                """,
+                idem_key, user_id, provider, quoted,
+            )
+            row = await conn.fetchrow(
+                """
+                INSERT INTO credit_holds (idem_key, user_id, amount)
+                VALUES ($1, $2::uuid, $3)
+                ON CONFLICT (idem_key) DO NOTHING
+                RETURNING hold_id, amount
+                """,
+                idem_key, user_id, amount,
+            )
+            if row is None:
+                # Replay: the hold already exists. Return it unchanged.
+                row = await conn.fetchrow(
+                    "SELECT hold_id, amount FROM credit_holds WHERE idem_key = $1",
+                    idem_key,
+                )
+                return HoldResult(row["hold_id"], row["amount"])
 
-    INSERT INTO credit_holds (idem_key, user_id, amount)
-    VALUES ($1, $2, $3)
-    ON CONFLICT (idem_key) DO NOTHING
-    RETURNING hold_id, amount;
-
-    If no row returned, SELECT the existing hold and return it.
-    If the balance is short, raise:
-        ApplicationError("InsufficientCredits", non_retryable=True)
-    """
-    raise NotImplementedError
+            balance = await conn.fetchval(
+                """
+                SELECT balance FROM user_credits WHERE user_id = $1::uuid FOR UPDATE
+                """,
+                user_id,
+            )
+            held = await conn.fetchval(
+                """
+                SELECT coalesce(sum(amount), 0) FROM credit_holds
+                 WHERE user_id = $1::uuid AND state = 'held'
+                """,
+                user_id,
+            )
+            if balance is None or balance < held:
+                raise ApplicationError(
+                    f"InsufficientCredits: need {amount}, available "
+                    f"{(balance or 0) - (held - amount)}",
+                    type="InsufficientCredits",
+                    non_retryable=True,
+                )
+            return HoldResult(row["hold_id"], row["amount"])
 
 
 @activity.defn
 async def settle_hold(hold_id: int, amount: int, idem_key: str) -> int:
-    """Charge `amount` and release the rest of the hold. Returns credits charged.
+    p = await db.pool()
+    async with p.acquire() as conn:
+        async with conn.transaction():
+            settled = await conn.fetchval(
+                """
+                UPDATE credit_holds
+                   SET state = 'settled', settled_amount = $2
+                 WHERE hold_id = $1 AND state = 'held'
+                RETURNING settled_amount
+                """,
+                hold_id, amount,
+            )
+            if settled is None:
+                # Already settled on a previous attempt. Report what stands.
+                settled = await conn.fetchval(
+                    "SELECT settled_amount FROM credit_holds WHERE hold_id = $1",
+                    hold_id,
+                )
+                if settled is None:
+                    raise ApplicationError(
+                        f"hold {hold_id} is not settleable (released?)",
+                        non_retryable=True,
+                    )
+                return settled
 
-    UPDATE credit_holds
-       SET state = 'settled', settled_amount = $2
-     WHERE hold_id = $1 AND state = 'held';
-    -- no-op if already settled; re-read and return settled_amount
-
-    Write the ledger row keyed on idem_key so a replay cannot double-charge.
-    """
-    raise NotImplementedError
+            await conn.execute(
+                """
+                INSERT INTO credit_ledger (idem_key, user_id, delta, reason)
+                SELECT $1, user_id, -$2, 'generation'
+                  FROM credit_holds WHERE hold_id = $3
+                ON CONFLICT (idem_key) DO NOTHING
+                """,
+                idem_key, amount, hold_id,
+            )
+            return settled
 
 
 @activity.defn
 async def refund_hold(hold_id: int, idem_key: str) -> None:
-    """Release a hold in full.
-
-    UPDATE credit_holds SET state = 'released'
-     WHERE hold_id = $1 AND state = 'held';
-
-    Never called while the generation is UNKNOWN — the workflow gates this.
-    """
-    raise NotImplementedError
+    p = await db.pool()
+    async with p.acquire() as conn:
+        await conn.execute(
+            "UPDATE credit_holds SET state = 'released' "
+            " WHERE hold_id = $1 AND state = 'held'",
+            hold_id,
+        )
 
 
 # --------------------------------------------------------------------------
@@ -89,91 +167,180 @@ async def refund_hold(hold_id: int, idem_key: str) -> None:
 
 @activity.defn
 async def authorize_attempt(
-    idem_key: str, seq: int, reason: str, evidence: str | None, authorized_by: str | None
+    idem_key: str, seq: int, reason: str,
+    evidence: str | None, authorized_by: str | None,
 ) -> int:
-    """Mint the authorization that permits ONE billable provider call.
-
-    INSERT INTO attempt_authorizations (idem_key, seq, reason, evidence, authorized_by)
-    VALUES ($1, $2, $3, $4, $5)
-    ON CONFLICT (idem_key, seq) DO NOTHING
-    RETURNING id;
-
-    seq = 1 is self-authorizing. seq > 1 requires evidence or authorized_by;
-    the CHECK constraint rejects anything else. Returns authorization_id.
-    """
-    raise NotImplementedError
+    p = await db.pool()
+    async with p.acquire() as conn:
+        try:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO attempt_authorizations
+                       (idem_key, seq, reason, evidence, authorized_by)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (idem_key, seq) DO NOTHING
+                RETURNING id
+                """,
+                idem_key, seq, reason, evidence, authorized_by,
+            )
+        except asyncpg.CheckViolationError as e:
+            # later_attempts_need_grounds: seq > 1 with no evidence and no
+            # human. The invariant working as designed.
+            raise ApplicationError(
+                f"attempt {seq} refused: no evidence and no authorizer ({e})",
+                type="UnauthorizedAttempt",
+                non_retryable=True,
+            )
+        if row is not None:
+            return row["id"]
+        return await conn.fetchval(
+            "SELECT id FROM attempt_authorizations "
+            " WHERE idem_key = $1 AND seq = $2",
+            idem_key, seq,
+        )
 
 
 @activity.defn
-async def record_attempt(idem_key: str, authorization_id: int, external_task_id: str) -> int:
-    """Commit SUBMITTING before the paid call. Returns submission row id.
-
-    INSERT INTO provider_submissions
-        (idem_key, authorization_id, external_task_id, state, billable)
-    VALUES ($1, $2, $3, 'SUBMITTING', true);
-
-    The EXCLUDE constraint on (authorization_id) WHERE billable is what makes
-    a second billable call against the same authorization impossible. If this
-    raises a conflict, that is the invariant working — do not catch and retry.
-    Must COMMIT before returning.
-    """
-    raise NotImplementedError
+async def record_attempt(
+    idem_key: str, authorization_id: int, external_task_id: str
+) -> int:
+    """Commit SUBMITTING before the paid call."""
+    p = await db.pool()
+    async with p.acquire() as conn:
+        existing = await conn.fetchval(
+            "SELECT id FROM provider_submissions "
+            " WHERE authorization_id = $1 AND billable",
+            authorization_id,
+        )
+        if existing is not None:
+            # Replay of this same activity. Reuse the row; do NOT insert a
+            # second billable submission against one authorization.
+            return existing
+        try:
+            return await conn.fetchval(
+                """
+                INSERT INTO provider_submissions
+                       (idem_key, authorization_id, external_task_id, state, billable)
+                VALUES ($1, $2, $3, 'SUBMITTING', true)
+                RETURNING id
+                """,
+                idem_key, authorization_id, external_task_id,
+            )
+        except asyncpg.ExclusionViolationError as e:
+            # one_billable_per_authorization. Never retry past this.
+            raise ApplicationError(
+                f"second billable submission refused for authorization "
+                f"{authorization_id}: {e}",
+                type="DuplicateBillableSubmission",
+                non_retryable=True,
+            )
 
 
 @activity.defn
 async def submit_generation(req, idem_key: str, submission_id: int) -> SubmitOutcome:
-    """Submit to the provider. NEVER retried by Temporal (maximum_attempts=1).
+    """NEVER retried by Temporal. maximum_attempts=1."""
+    client = client_for(req.provider)
+    try:
+        provider_job_id = await client.submit(req, idem_key)
+    except DuplicateExternalId as e:
+        p = await db.pool()
+        async with p.acquire() as conn:
+            await conn.execute(
+                "UPDATE provider_submissions SET state = 'UNKNOWN', billable = false "
+                " WHERE id = $1",
+                submission_id,
+            )
+        activity.logger.warning("duplicate external id rejected: %s", e)
+        return SubmitOutcome(None, duplicate_rejected=True)
+    except ProviderRejected as e:
+        p = await db.pool()
+        async with p.acquire() as conn:
+            await conn.execute(
+                "UPDATE provider_submissions SET state = 'FAILED', billable = false "
+                " WHERE id = $1",
+                submission_id,
+            )
+        raise ApplicationError(
+            f"ProviderRejected: {e}", type="ProviderRejected", non_retryable=True
+        )
+    except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as e:
+        # Uncertain. The POST may have landed. Leave the row SUBMITTING and
+        # billable so reconciliation can find it; never mark it FAILED here.
+        raise ApplicationError(f"SubmissionUncertain: {e}", type="SubmissionUncertain")
 
-    external_task_id = idem_key
-
-    kling:
-        POST /v1/videos/... with options.external_task_id = idem_key
-        On 400 / code 1201 "already exists" -> this is NOT an error. Return
-        SubmitOutcome(None, duplicate_rejected=True): proof the task exists.
-        VERIFY this behaviour on the live API before relying on it.
-
-    minimax:
-        POST /v1/video_generation. No idempotency key exists. A timeout here
-        is genuinely ambiguous.
-
-    On success:
-        UPDATE provider_submissions
-           SET provider_job_id = $1, state = 'SUBMITTED'
-         WHERE id = $submission_id;
-        COMMIT, then return.
-
-    On timeout or connection reset: raise. Do not retry inside this activity.
-    """
-    raise NotImplementedError
-
-
-@activity.defn
-async def reconcile_submission(provider: str, idem_key: str, user_id: str) -> ReconcileOutcome:
-    """Ask the provider whether it ever accepted this submission.
-
-    kling:   GET tasks?external_task_ids={idem_key}
-    minimax: list recent tasks (queryable ~7 days) and match against
-             provider_submissions for this idem_key.
-
-    Found   -> ReconcileOutcome(provider_job_id, evidence="<what proved it>")
-    Absent  -> ReconcileOutcome(None)
-
-    Absence is NOT proof of non-acceptance. Listings may be eventually
-    consistent. The workflow decides what to do with a negative result.
-    """
-    raise NotImplementedError
+    p = await db.pool()
+    async with p.acquire() as conn:
+        await conn.execute(
+            "UPDATE provider_submissions "
+            "   SET provider_job_id = $2, state = 'SUBMITTED' WHERE id = $1",
+            submission_id, provider_job_id,
+        )
+    return SubmitOutcome(provider_job_id)
 
 
 @activity.defn
-async def escalate_unknown(idem_key: str, user_id: str, provider: str, reason: str) -> None:
-    """Terminal UNKNOWN. Credits stay held until a human resolves it.
+async def reconcile_submission(
+    provider: str, idem_key: str, user_id: str
+) -> ReconcileOutcome:
+    """Ask the provider whether it ever accepted this submission."""
+    # Our own record first — free, and authoritative if the id was persisted.
+    p = await db.pool()
+    async with p.acquire() as conn:
+        known = await conn.fetchval(
+            "SELECT provider_job_id FROM provider_submissions "
+            " WHERE idem_key = $1 AND provider_job_id IS NOT NULL "
+            " ORDER BY id DESC LIMIT 1",
+            idem_key,
+        )
+    if known:
+        return ReconcileOutcome(known, evidence="local provider_submissions row")
 
-    UPDATE generations SET state = 'UNKNOWN', escalated_at = now()
-     WHERE idem_key = $1;
+    client = client_for(provider)
+    found = await client.find_by_external_id(idem_key)
+    if found:
+        async with p.acquire() as conn:
+            await conn.execute(
+                "UPDATE provider_submissions "
+                "   SET provider_job_id = $2, state = 'SUBMITTED' "
+                " WHERE idem_key = $1 AND provider_job_id IS NULL",
+                idem_key, found,
+            )
+        return ReconcileOutcome(found, evidence=f"{provider} external id lookup")
 
-    Alert ops. No refund, no resubmission. The unknown_holds view is the queue.
-    """
-    raise NotImplementedError
+    # Absence is NOT proof of non-acceptance. The workflow decides.
+    return ReconcileOutcome(None)
+
+
+@activity.defn
+async def escalate_unknown(
+    idem_key: str, user_id: str, provider: str, reason: str
+) -> None:
+    p = await db.pool()
+    async with p.acquire() as conn:
+        await conn.execute(
+            "UPDATE generations SET state = 'UNKNOWN', escalated_at = now() "
+            " WHERE idem_key = $1",
+            idem_key,
+        )
+    activity.logger.error(
+        "ESCALATE %s user=%s provider=%s reason=%s — credits stay held",
+        idem_key, user_id, provider, reason,
+    )
+    hook = os.environ.get("OPS_ALERT_WEBHOOK")
+    if hook:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as c:
+                await c.post(hook, json={
+                    "event": "generation_unknown",
+                    "idem_key": idem_key,
+                    "user_id": user_id,
+                    "provider": provider,
+                    "reason": reason,
+                })
+        except Exception:
+            # The DB row is the source of truth; the view unknown_holds is
+            # the queue. A failed alert must not fail the escalation.
+            activity.logger.exception("ops alert failed for %s", idem_key)
 
 
 # --------------------------------------------------------------------------
@@ -182,26 +349,69 @@ async def escalate_unknown(idem_key: str, user_id: str, provider: str, reason: s
 
 @activity.defn
 async def poll_provider(provider: str, provider_job_id: str) -> str:
-    """Poll until the provider finishes. Returns its output URL.
+    client = client_for(provider)
+    while True:
+        activity.heartbeat(provider_job_id)
+        try:
+            st = await client.status(provider_job_id)
+        except ProviderRejected as e:
+            raise ApplicationError(
+                f"ProviderRejected: {e}", type="ProviderRejected", non_retryable=True
+            )
+        if st.done and st.failed:
+            raise ApplicationError(
+                f"ProviderRejected: generation failed: {st.detail}",
+                type="ProviderRejected",
+                non_retryable=True,
+            )
+        if st.done:
+            return st.output_url
+        await asyncio.sleep(5)
 
-    Heartbeat every loop so a stalled worker is detected and the activity is
-    retried rather than the job resubmitted.
 
-        while True:
-            activity.heartbeat(provider_job_id)
-            status = await client.get_status(provider_job_id)
-            if status.done:   return status.output_url
-            if status.failed: raise ApplicationError("ProviderRejected", non_retryable=True)
-            await asyncio.sleep(5)
-    """
-    raise NotImplementedError
+def _r2():
+    return boto3.client(
+        "s3",
+        endpoint_url=os.environ["R2_ENDPOINT"],
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        config=Config(signature_version="s3v4", retries={"max_attempts": 3}),
+    )
 
 
 @activity.defn
 async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
-    """Stream the provider's output into R2. Returns the asset URL.
+    """Stream the provider's output into R2. Key is deterministic."""
+    bucket = os.environ["R2_BUCKET"]
+    key = f"{user_id}/{idem_key}.mp4"
+    loop = asyncio.get_running_loop()
+    r2 = _r2()
 
-    Key is deterministic: f"{user_id}/{idem_key}.mp4"
-    Overwriting on retry is harmless because the key never changes.
-    """
-    raise NotImplementedError
+    # Already uploaded on an earlier attempt?
+    def _head():
+        try:
+            r2.head_object(Bucket=bucket, Key=key)
+            return True
+        except Exception:
+            return False
+
+    if await loop.run_in_executor(None, _head):
+        return f"{os.environ['R2_PUBLIC_BASE'].rstrip('/')}/{key}"
+
+    tmp = f"/tmp/{idem_key}.mp4"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(600.0)) as c:
+        async with c.stream("GET", source_url) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as fh:
+                async for chunk in r.aiter_bytes(1 << 20):
+                    fh.write(chunk)
+                    activity.heartbeat(key)
+
+    await loop.run_in_executor(
+        None,
+        lambda: r2.upload_file(
+            tmp, bucket, key, ExtraArgs={"ContentType": "video/mp4"}
+        ),
+    )
+    os.unlink(tmp)
+    return f"{os.environ['R2_PUBLIC_BASE'].rstrip('/')}/{key}"

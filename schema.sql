@@ -91,3 +91,21 @@ SELECT g.idem_key, g.user_id, g.provider, h.amount, g.escalated_at
 FROM generations g
 JOIN credit_holds h USING (idem_key)
 WHERE g.state = 'UNKNOWN' AND h.state = 'held';
+
+-- Customer balances and the append-only ledger the holds settle against.
+CREATE TABLE user_credits (
+    user_id uuid PRIMARY KEY,
+    balance int NOT NULL DEFAULT 0 CHECK (balance >= 0)
+);
+
+CREATE TABLE credit_ledger (
+    id       bigserial PRIMARY KEY,
+    idem_key text UNIQUE NOT NULL,   -- one ledger row per generation, ever
+    user_id  uuid NOT NULL,
+    delta    int  NOT NULL,          -- negative for a charge
+    reason   text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX ON credit_ledger (user_id, created_at DESC);
+CREATE INDEX ON credit_holds (user_id) WHERE state = 'held';

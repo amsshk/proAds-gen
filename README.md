@@ -10,16 +10,25 @@ Approved for code review. **Not approved for paid production generation.**
 
 Blocking before paid production:
 1. Verify Kling's duplicate `external_task_id` behaviour against the live API.
-2. Review activity implementations (all are `NotImplementedError` stubs).
-3. Run the interrupted-submission test against real endpoints, capped budget.
+   Until then `PROVIDER_CAPABILITY["kling"]` stays `QUERY_ONLY`.
+2. Run the interrupted-submission test against real endpoints, capped budget.
+3. Integration-test the activities against a real database, R2 bucket and a
+   provider sandbox. They are implemented but have never run.
+
+Resolution note: Kling's floor is 720p. There is no 480p, so `quote_credits`
+in `workflows.py` still prices a tier the provider does not offer. Rework the
+tiers once blocker 1 settles which resolutions are actually available.
 
 ## Layout
 
     schema.sql      ledger + authorization gate (apply first)
     workflows.py    GenerateVideoWorkflow — the only place money logic lives
-    activities.py   side effects; every one must be idempotent
+    activities.py   side effects; every one is idempotent
+    providers.py    Kling and MiniMax clients
+    db.py           asyncpg pool
     worker.py       worker process
     client.py       how the API starts a workflow and reads status
+    .env.example    required configuration
     requirements.txt
 
 ## Financial invariants
@@ -49,7 +58,7 @@ test confirms it, treat `REJECTS_DUPLICATE_ID` as unproven and run Kling as
 
 ## Setup
 
-    psql "$DATABASE_URL" -c 'CREATE EXTENSION IF NOT EXISTS btree_gist;'
+    cp .env.example .env     # then fill it in
     psql "$DATABASE_URL" -f schema.sql
     pip install -r requirements.txt
     python worker.py

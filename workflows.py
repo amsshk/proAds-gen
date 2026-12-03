@@ -126,7 +126,7 @@ class GenerateVideoWorkflow:
         self._stage = "reserving"
         hold: HoldResult = await workflow.execute_activity(
             hold_credits,
-            args=[req.user_id, reserve, idem_key],
+            args=[req.user_id, reserve, idem_key, req.provider, quoted],
             start_to_close_timeout=timedelta(seconds=30),
             retry_policy=STANDARD_RETRY,
         )
