@@ -13,7 +13,11 @@ Blocking before paid production:
    2026-12-03.** A duplicate is rejected with HTTP 400 / code 1201 and the
    lookup returns exactly one task, so `PROVIDER_CAPABILITY["kling"]` is
    now `REJECTS_DUPLICATE_ID`. See `docs/blocker-1-kling-duplicate.md`.
-2. Run the interrupted-submission test against real endpoints, capped budget.
+2. Run the interrupted-submission test against real endpoints, capped
+   budget — `scripts/kling_interrupt_probe.py`, see
+   `docs/blocker-2-interrupted-submission.md`. It also measures how long
+   a task takes to become queryable, which is what `RECONCILE_ROUNDS`
+   and `RECONCILE_GAP` should be set against.
 3. Integration-test the activities against a real database, R2 bucket and a
    provider sandbox. They are implemented but have never run.
 
