@@ -82,6 +82,27 @@ RECONCILE_ROUNDS = 5
 RECONCILE_GAP = timedelta(seconds=30)
 
 
+def _is_definitive(err: BaseException) -> bool:
+    """True when the provider gave a final answer, false when the outcome
+    is unknown.
+
+    A definitive failure means the submission certainly did not create a
+    billable generation, so the hold must be released. An uncertain one
+    means it might have, so the hold must stay. Getting this backwards
+    either strands a customer's credits or refunds work we paid for, so
+    the distinction is made on the error type rather than inferred.
+    """
+    seen = 0
+    cur: BaseException | None = err
+    while cur is not None and seen < 10:
+        seen += 1
+        etype = getattr(cur, "type", None)
+        if etype in NON_RETRYABLE:
+            return True
+        cur = getattr(cur, "cause", None) or cur.__cause__
+    return False
+
+
 NON_RETRYABLE = ["InsufficientCredits", "ProviderRejected", "ContentPolicy"]
 
 STANDARD_RETRY = RetryPolicy(
@@ -229,8 +250,16 @@ class GenerateVideoWorkflow:
                     start_to_close_timeout=timedelta(seconds=120),
                     retry_policy=SUBMIT_NO_RETRY,       # INVARIANT 1
                 )
-            except (ActivityError, ApplicationError):
-                # Uncertain. The POST may or may not have landed.
+            except (ActivityError, ApplicationError) as e:
+                if _is_definitive(e):
+                    # The provider refused outright: no generation exists,
+                    # nothing was charged, so this is an ordinary failure
+                    # and run() releases the hold. Marking it unknown here
+                    # would strand the customer's credits.
+                    self._stage = "failed"
+                    raise
+
+                # Otherwise the POST may or may not have landed.
                 self._unknown = True                     # INVARIANT 2
                 self._stage = "unknown"
 

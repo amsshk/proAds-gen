@@ -24,13 +24,15 @@ import activities
 import db
 from client import derive_workflow_id, start_generation
 from models import GenerateRequest
-from workflows import GenerateVideoWorkflow
+from workflows import GenerateVideoWorkflow, _is_definitive
 
 TASK_QUEUE = "generation-test"
 # Temporal retries a failed workflow task indefinitely. Without a timeout a
 # bug in the workflow hangs the suite instead of failing it, which is what
 # happened on the first real run.
-WF_TIMEOUT = timedelta(seconds=60)
+# Generous because reconciliation spans ~2.5 minutes of workflow time.
+# With time skipping that costs no wall clock.
+WF_TIMEOUT = timedelta(seconds=600)
 TOKEN = "11111111-2222-3333-4444-555555555555"
 RESULTS = []
 
@@ -74,7 +76,10 @@ async def main() -> int:
 
 
 async def _main() -> int:
-    env = await WorkflowEnvironment.start_local()
+    # start_time_skipping, not start_local: _reconcile sleeps 4 x 30s
+    # before escalating, and in real time that outruns any sane test
+    # timeout. Timers are skipped; activities still execute normally.
+    env = await WorkflowEnvironment.start_time_skipping()
     seen: set[str] = set()
 
     def spy(fn):
@@ -83,6 +88,16 @@ async def _main() -> int:
             return await fn(*a, **k)
         wrapped.__name__ = fn.__name__
         return wrapped
+
+    print("--- 0. definitive vs uncertain classification", flush=True)
+    from temporalio.exceptions import ApplicationError as AE
+    for t_ in ("ProviderRejected", "ContentPolicy", "InsufficientCredits"):
+        check(f"{t_} is definitive", _is_definitive(AE("x", type=t_)))
+    for t_ in ("SubmissionUncertain", "TimeoutError", None):
+        check(f"{t_} is not definitive", not _is_definitive(AE("x", type=t_)))
+    nested = AE("outer", type="ActivityError")
+    nested.__cause__ = AE("inner", type="ProviderRejected")
+    check("a wrapped definitive error is still definitive", _is_definitive(nested))
 
     async with env:
         worker = Worker(env.client, task_queue=TASK_QUEUE,
@@ -201,8 +216,9 @@ async def _main() -> int:
             c = fake_s3.client()
             check("upload succeeded after scripted failures",
                   c.upload_calls >= 3, f"upload_calls={c.upload_calls}")
-            check("exactly one object written",
-                  len(c.objects("fake-bucket")) == 1, str(c.objects("fake-bucket")))
+            mine = [o for o in c.objects("fake-bucket") if w7 in o]
+            check("exactly one object for this generation", len(mine) == 1,
+                  f"mine={mine} all={c.objects('fake-bucket')}")
             check("charged once despite retries",
                   await row("SELECT count(*) FROM credit_ledger WHERE idem_key=$1",
                             w7) == 1)
