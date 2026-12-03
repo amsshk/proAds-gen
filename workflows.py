@@ -88,6 +88,10 @@ RESOLUTION_MULTIPLIER: dict[str, float] = {
 BASE_CREDITS_PER_5S = 45     # 720p, 5s
 
 MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
+# Measured 2026-12-03: a Kling task was findable by external id 0.8s
+# after submission, including after a genuinely interrupted POST. Five
+# rounds 30s apart is ~2 minutes, a wide margin over that. One sample on
+# an idle account, so the margin is deliberate rather than tuned.
 RECONCILE_ROUNDS = 5
 RECONCILE_GAP = timedelta(seconds=30)
 

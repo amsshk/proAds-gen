@@ -1,4 +1,31 @@
-# Blocker 2: interrupted submission
+# Blocker 2: interrupted submission — CLOSED
+
+**Verified 2026-12-03 against the live API. An interrupted submission is
+recoverable.**
+
+    POST /text-to-video/kling-4.0-flash, read cut at 0.15s
+    read timed out after 0.30s, before any response arrived
+    -> exactly the failure submit_generation raises as SubmissionUncertain
+
+    GET /tasks?external_task_ids=<id>
+    -> found on the FIRST poll, 0.8s after submission
+       id 957521156507699010, status submitted
+
+So the request had already landed, and reconciliation resolved it. The
+hold settles against the real task; no second generation is needed and
+no credits are stranded.
+
+With blocker 1, Kling 4.0 is safe on both counts: a resubmit with the
+same id is refused, and a cut-off submission can be found again.
+
+**One limit, stated plainly:** this is a single sample, not a worst
+case. 0.8s was measured on an idle account. `RECONCILE_ROUNDS x
+RECONCILE_GAP` is about two minutes, which is a wide margin over it, but
+it is not proof of behaviour under heavy load.
+
+---
+
+## Original brief
 
 ## The question
 

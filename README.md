@@ -6,18 +6,21 @@ settle-or-refund.
 
 ## Status
 
-Approved for code review. **Not approved for paid production generation.**
+Both provider blockers are closed against the live Kling 4.0 API.
+Remaining before paid production: a real worker run against Temporal,
+Postgres and R2 with live credentials, and MiniMax is still unverified.
 
 Blocking before paid production:
 1. ~~Verify Kling's duplicate `external_task_id` behaviour.~~ **CLOSED
    2026-12-03.** A duplicate is rejected with HTTP 400 / code 1201 and the
    lookup returns exactly one task, so `PROVIDER_CAPABILITY["kling"]` is
    now `REJECTS_DUPLICATE_ID`. See `docs/blocker-1-kling-duplicate.md`.
-2. Run the interrupted-submission test against real endpoints, capped
-   budget — `scripts/kling_interrupt_probe.py`, see
-   `docs/blocker-2-interrupted-submission.md`. It also measures how long
-   a task takes to become queryable, which is what `RECONCILE_ROUNDS`
-   and `RECONCILE_GAP` should be set against.
+2. ~~Run the interrupted-submission test.~~ **CLOSED 2026-12-03.** A read
+   cut at 0.30s, before any response: the request had landed and the task
+   was found by external id on the first poll, 0.8s later. Reconciliation
+   resolves an uncertain submission, so credits are not stranded. See
+   `docs/blocker-2-interrupted-submission.md`. Single sample, not a worst
+   case under load.
 3. Integration-test the activities against a real database, R2 bucket and a
    provider sandbox. They are implemented but have never run.
 
