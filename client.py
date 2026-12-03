@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowAlreadyStartedError
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -70,9 +70,15 @@ async def start_generation(client: Client, req: GenerateRequest, request_token: 
             # would start a second paid generation under the same id.
             id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
         )
+    except WorkflowAlreadyStartedError:
+        # Duplicate click. The first workflow owns this generation.
+        # The SDK raises this, NOT an RPCError -- it is not an RPCError
+        # subclass, so catching RPCError alone lets it escape to the caller.
+        return workflow_id
     except RPCError as e:
+        # Belt and braces: some paths surface the same condition as a raw
+        # gRPC status instead.
         if e.status is RPCStatusCode.ALREADY_EXISTS:
-            # Duplicate click. The first workflow owns this generation.
             return workflow_id
         raise
     return workflow_id
