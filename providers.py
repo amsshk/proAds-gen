@@ -186,5 +186,25 @@ class MiniMaxClient:
         return None
 
 
+_REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient}
+
+
 def client_for(provider: str):
-    return {"kling": KlingClient, "minimax": MiniMaxClient}[provider]()
+    """Real client by default. GENERATION_MODE=fake selects the fake.
+
+    Fake mode fails closed: if the fake cannot be constructed, the error
+    is raised rather than quietly handing back a real client that would
+    call a provider and spend money.
+    """
+    import runtime
+
+    if runtime.is_fake():
+        try:
+            from fakes.client import FakeProviderClient
+            return FakeProviderClient(provider)
+        except Exception as e:
+            runtime.require_fake_ok("provider client", e)
+
+    if provider not in _REAL_CLIENTS:
+        raise ProviderRejected(f"unknown provider: {provider}")
+    return _REAL_CLIENTS[provider]()

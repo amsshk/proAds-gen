@@ -17,6 +17,9 @@ is copied verbatim from `activities.py`. One psql quirk is handled: it
 prints a command tag such as `INSERT 0 0` when a RETURNING clause yields no
 row, where `asyncpg.fetchrow` returns None.
 
+`test_switch.py` covers the GENERATION_MODE injection switch and the fake
+S3 retry path. No database needed.
+
 ## Running
 
     initdb -D /tmp/pgdata -U postgres --auth=trust
@@ -35,5 +38,7 @@ These exercise the data layer, not the Python or Temporal wiring.
 `temporalio` could not be installed. Before paid production, run the real
 worker against a real Temporal and database.
 
-R2 upload is not covered: no S3-compatible endpoint was reachable.
-`store_output`'s head-then-upload retry path is unexercised.
+`store_output`'s retry path is exercised against `fakes/s3.py` in
+`test_switch.py`, not against a real bucket. The boto3 call shapes
+(`head_object`, `upload_file`) are mirrored by the fake but have never
+been issued to R2.

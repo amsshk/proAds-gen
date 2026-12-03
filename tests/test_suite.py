@@ -6,8 +6,13 @@ failure, replay and reconciliation paths.
 import sys
 import uuid
 
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import harness as H
-from fake_provider import (
+from fakes.provider import (
     DuplicateExternalId, EventuallyConsistentProvider, FakeProvider,
     ProviderRejected, Timeout,
 )

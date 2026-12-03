@@ -20,11 +20,24 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 import db
+import runtime
 from providers import (
     DuplicateExternalId,
     ProviderRejected,
     client_for,
 )
+
+# An uncertain submission: the POST may or may not have reached the
+# provider. The fake raises its own transport error, which must be treated
+# identically or a fake run would not exercise the UNKNOWN path.
+_UNCERTAIN: tuple[type[BaseException], ...] = (
+    httpx.TimeoutException,
+    httpx.TransportError,
+    httpx.HTTPStatusError,
+)
+if runtime.is_fake():
+    from fakes.client import FakeTransportError
+    _UNCERTAIN = _UNCERTAIN + (FakeTransportError,)
 
 
 # --------------------------------------------------------------------------
@@ -276,7 +289,7 @@ async def submit_generation(req, idem_key: str, submission_id: int) -> SubmitOut
         raise ApplicationError(
             f"ProviderRejected: {e}", type="ProviderRejected", non_retryable=True
         )
-    except (httpx.TimeoutException, httpx.TransportError, httpx.HTTPStatusError) as e:
+    except _UNCERTAIN as e:
         # Uncertain. The POST may have landed. Leave the row SUBMITTING and
         # billable so reconciliation can find it; never mark it FAILED here.
         raise ApplicationError(f"SubmissionUncertain: {e}", type="SubmissionUncertain")
@@ -383,6 +396,20 @@ async def poll_provider(provider: str, provider_job_id: str) -> str:
 
 
 def _r2():
+    """Real R2 by default. GENERATION_MODE=fake selects the local fake.
+
+    Fails closed in fake mode: a fake that cannot be constructed raises
+    rather than falling through to a real bucket.
+    """
+    import runtime
+
+    if runtime.is_fake():
+        try:
+            from fakes.s3 import client as fake_client
+            return fake_client()
+        except Exception as e:
+            runtime.require_fake_ok("S3 client", e)
+
     return boto3.client(
         "s3",
         endpoint_url=os.environ["R2_ENDPOINT"],
@@ -395,7 +422,13 @@ def _r2():
 @activity.defn
 async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
     """Stream the provider's output into R2. Key is deterministic."""
-    bucket = os.environ["R2_BUCKET"]
+    fake = runtime.is_fake()
+    bucket = os.environ.get("R2_BUCKET") or ("fake-bucket" if fake else None)
+    public = os.environ.get("R2_PUBLIC_BASE") or ("file:///tmp/fake-r2" if fake else None)
+    if bucket is None or public is None:
+        raise ApplicationError(
+            "R2_BUCKET and R2_PUBLIC_BASE are required", non_retryable=True
+        )
     key = f"{user_id}/{idem_key}.mp4"
     loop = asyncio.get_running_loop()
     r2 = _r2()
@@ -409,16 +442,26 @@ async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
             return False
 
     if await loop.run_in_executor(None, _head):
-        return f"{os.environ['R2_PUBLIC_BASE'].rstrip('/')}/{key}"
+        return f"{public.rstrip('/')}/{key}"
 
     tmp = f"/tmp/{idem_key}.mp4"
-    async with httpx.AsyncClient(timeout=httpx.Timeout(600.0)) as c:
-        async with c.stream("GET", source_url) as r:
-            r.raise_for_status()
-            with open(tmp, "wb") as fh:
-                async for chunk in r.aiter_bytes(1 << 20):
-                    fh.write(chunk)
-                    activity.heartbeat(key)
+    # file:// is accepted ONLY in fake mode. In real mode a provider URL
+    # that looked like a local path would be a file-read primitive.
+    if fake and source_url.startswith("file://"):
+        src = source_url[len("file://"):]
+        if not os.path.exists(src):
+            os.makedirs(os.path.dirname(src) or "/tmp", exist_ok=True)
+            with open(src, "wb") as fh:
+                fh.write(b"\x00" * 1024)      # stand-in payload
+        with open(src, "rb") as a_, open(tmp, "wb") as b_:
+            b_.write(a_.read())
+    elif source_url.startswith("file://"):
+        raise ApplicationError(
+            "refusing a file:// output URL outside fake mode",
+            type="ProviderRejected", non_retryable=True,
+        )
+    else:
+        await _download(source_url, tmp)
 
     await loop.run_in_executor(
         None,
@@ -427,4 +470,14 @@ async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
         ),
     )
     os.unlink(tmp)
-    return f"{os.environ['R2_PUBLIC_BASE'].rstrip('/')}/{key}"
+    return f"{public.rstrip('/')}/{key}"
+
+
+async def _download(source_url: str, tmp: str) -> None:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(600.0)) as c:
+        async with c.stream("GET", source_url) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as fh:
+                async for chunk in r.aiter_bytes(1 << 20):
+                    fh.write(chunk)
+                    activity.heartbeat(tmp)
