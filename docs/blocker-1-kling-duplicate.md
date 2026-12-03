@@ -21,14 +21,36 @@ is third-party reported. Until this test confirms it, Kling ships as
 
 | Second submission | Meaning | Action |
 |---|---|---|
-| Rejected (400/1201) | The external id is a real uniqueness constraint | Set `PROVIDER_CAPABILITY["kling"] = REJECTS_DUPLICATE_ID` |
-| Accepted, new task_id | No deduplication; a resubmit double-charges | Kling stays `QUERY_ONLY` permanently |
+| Rejected — HTTP 4xx, **or HTTP 200 with a non-zero `code`** | The external id is a real uniqueness constraint | Set `PROVIDER_CAPABILITY["kling"] = REJECTS_DUPLICATE_ID` |
+| Accepted — HTTP 200, `code` 0, new task_id | No deduplication; a resubmit double-charges | Kling stays `QUERY_ONLY` permanently |
+
+Kling can return HTTP 200 with a non-zero `code` in the body for a
+refusal. Judging by HTTP status alone would read that refusal as an
+acceptance, which is exactly the mistake this probe exists to prevent,
+so the script checks both.
+
+## Credentials
+
+Kling's official API issues an **Access Key** and a **Secret Key**, not a
+ready-made bearer token. The caller signs a short-lived HS256 JWT from
+them: `iss` is the access key, `exp` is 30 minutes out, signed with the
+secret key. The script does this itself, with no extra dependency.
+
+A reseller or gateway may hand out a signed token instead; pass
+`KLING_API_TOKEN` and it is used as-is.
 
 ## Running it
 
-    KLING_API_TOKEN=... python3 scripts/kling_duplicate_probe.py --i-accept-the-charge
+Keep the secret out of shell history by reading it with hidden input:
 
-Refuses to run without the flag and the token. Hard cap of two
+    cd /tmp/proads-verify && git pull
+    read -rsp "Kling access key: " KLING_ACCESS_KEY && echo
+    read -rsp "Kling secret key: " KLING_SECRET_KEY && echo
+    export KLING_ACCESS_KEY KLING_SECRET_KEY
+    python3 scripts/kling_duplicate_probe.py --i-accept-the-charge
+    unset KLING_ACCESS_KEY KLING_SECRET_KEY
+
+Refuses to run without the flag and credentials. Hard cap of two
 submissions; the constant is not configurable by environment on purpose.
 
 Cheapest settings: 720p standard mode, 5s, text-to-video, no image. Cost

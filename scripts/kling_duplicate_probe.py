@@ -14,13 +14,22 @@ What it answers:
                uncertain timeout would double-charge, so the workflow
                must escalate instead.
 
-Run:
-  KLING_API_TOKEN=... python3 scripts/kling_duplicate_probe.py --i-accept-the-charge
+Run with the Access Key and Secret Key Kling issues:
+  KLING_ACCESS_KEY=... KLING_SECRET_KEY=... \
+      python3 scripts/kling_duplicate_probe.py --i-accept-the-charge
+
+Kling's official API does not hand out a bearer token; it issues an
+access key and a secret key, and the caller signs a short-lived JWT from
+them. This script does that itself. If your gateway or reseller gives a
+ready-made token instead, pass KLING_API_TOKEN and it is used as-is.
 
 Everything is logged raw. Do not summarise the second response: the
 exact HTTP status and error code decide the architecture.
 """
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 import sys
@@ -38,6 +47,54 @@ DURATION = os.environ.get("KLING_TEST_DURATION", "5")
 PROMPT = "A plain white ceramic cup on a grey table, still camera."
 
 MAX_SUBMISSIONS = 2          # hard cap. Never raise this.
+
+
+def _b64(raw: bytes) -> bytes:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=")
+
+
+def sign_jwt(access_key: str, secret_key: str, ttl: int = 1800) -> str:
+    """Kling's auth: HS256 JWT signed with the secret key.
+
+    Written out rather than pulling in PyJWT, so the probe has no
+    dependency the rest of the project does not already have.
+    """
+    now = int(time.time())
+    header = {"alg": "HS256", "typ": "JWT"}
+    payload = {"iss": access_key, "exp": now + ttl, "nbf": now - 5}
+    signing_input = (
+        _b64(json.dumps(header, separators=(",", ":")).encode())
+        + b"."
+        + _b64(json.dumps(payload, separators=(",", ":")).encode())
+    )
+    sig = hmac.new(secret_key.encode(), signing_input, hashlib.sha256).digest()
+    return (signing_input + b"." + _b64(sig)).decode()
+
+
+def resolve_token() -> str | None:
+    """A ready-made token wins; otherwise sign one from the key pair."""
+    ready = os.environ.get("KLING_API_TOKEN")
+    if ready:
+        log("using KLING_API_TOKEN as supplied")
+        return ready
+    ak = os.environ.get("KLING_ACCESS_KEY")
+    sk = os.environ.get("KLING_SECRET_KEY")
+    if ak and sk:
+        log(f"signing a JWT from KLING_ACCESS_KEY ({ak[:4]}...) and the secret key")
+        return sign_jwt(ak, sk)
+    return None
+
+
+def failed(resp: dict) -> bool:
+    """Kling can return HTTP 200 with a non-zero `code` in the body.
+
+    Judging success by HTTP status alone would read a refusal as an
+    acceptance, which is the exact mistake this probe exists to avoid.
+    """
+    if resp.get("_status", 0) >= 400:
+        return True
+    code = resp.get("code")
+    return code is not None and code != 0
 
 
 def stamp() -> str:
@@ -103,9 +160,10 @@ def main() -> int:
         print("REFUSING: pass --i-accept-the-charge. This calls a paid API.")
         return 2
 
-    token = os.environ.get("KLING_API_TOKEN")
+    token = resolve_token()
     if not token:
-        print("REFUSING: KLING_API_TOKEN is not set.")
+        print("REFUSING: set KLING_ACCESS_KEY and KLING_SECRET_KEY, "
+              "or KLING_API_TOKEN if you already hold a signed token.")
         return 2
 
     external_task_id = f"dup-probe-{datetime.now(timezone.utc):%Y%m%d}-{uuid.uuid4().hex[:8]}"
@@ -119,7 +177,7 @@ def main() -> int:
 
     with httpx.Client() as c:
         first = submit(c, token, external_task_id, 1)
-        if first["_status"] >= 400:
+        if failed(first):
             log("RESULT: the FIRST submission failed. The probe is inconclusive.")
             log("Nothing further will be sent. Fix the request and rerun.")
             return 1
@@ -136,14 +194,17 @@ def main() -> int:
         log("=" * 62)
         status = second["_status"]
         code = second.get("code")
-        if status >= 400:
+        log(f"second response: HTTP {status}, body code={code}, "
+            f"message={second.get('message')!r}")
+        if failed(second):
             log(f"VERDICT: duplicate REJECTED (HTTP {status}, code {code})")
             log("Kling may move to REJECTS_DUPLICATE_ID. The duplicate-resubmit")
             log("probe in workflows.py is a safe acceptance test.")
             log("IMPORTANT: confirm below that only ONE task exists.")
         else:
             second_task = (second.get("data") or {}).get("task_id")
-            log(f"VERDICT: duplicate ACCEPTED (HTTP {status}), task_id={second_task}")
+            log(f"VERDICT: duplicate ACCEPTED (HTTP {status}, code {code}), "
+                f"task_id={second_task}")
             log("Kling stays QUERY_ONLY PERMANENTLY. A resubmit after an")
             log("uncertain timeout would double-charge. Do not enable the probe.")
             if second_task and second_task != task_id:
