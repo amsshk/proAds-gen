@@ -39,7 +39,9 @@ PROMPT = "A plain white ceramic cup on a grey table, still camera."
 
 # Short enough that the response cannot arrive; long enough that the
 # request certainly left this machine.
-CUT_AFTER = float(os.environ.get("KLING_CUT_AFTER", "0.4"))
+# Measured: Kling answers this endpoint in about 0.48s including the
+# connection, so 0.4 was not short enough to cut anything.
+CUT_AFTER = float(os.environ.get("KLING_CUT_AFTER", "0.15"))
 POLL_FOR = int(os.environ.get("KLING_POLL_SECONDS", "180"))
 POLL_EVERY = 10
 
@@ -95,8 +97,9 @@ def main() -> int:
             r = c.post(f"{BASE}{PATH}", json=body, headers=headers)
         log(f"    the response ARRIVED before the cut: HTTP {r.status_code}")
         log(f"    body: {r.text}")
-        log("    the submission was not interrupted; lower KLING_CUT_AFTER")
-        log("    and rerun only if you want a true interruption test.")
+        log("    the submission was NOT interrupted. Any verdict about the")
+        log("    interrupted case would be unfounded, so this run reports")
+        log("    query latency only.")
     except httpx.TimeoutException as e:
         interrupted = True
         log(f"    read timed out after {time.time() - sent_at:.2f}s: {e}")
@@ -137,21 +140,40 @@ def main() -> int:
 
     log("")
     log("=" * 62)
+
     if not interrupted:
-        log("INCONCLUSIVE: the submission completed normally, so nothing")
-        log("was interrupted. The reconciliation result below still stands.")
+        # Nothing was cut off, so this run says NOTHING about the
+        # interrupted case. It must not claim otherwise: a cut request
+        # can behave differently, because Kling may still be creating
+        # the task when the connection drops.
+        log("INCONCLUSIVE as an interruption test: the response arrived")
+        log("before the cut, so the submission completed normally.")
+        log(f"Lower KLING_CUT_AFTER (try 0.15) and rerun for a true one.")
+        log("")
+        if task is not None:
+            log("What this run DOES establish -- query latency:")
+            log(f"  a freshly submitted task was findable by external id")
+            log(f"  {found_at:.1f}s after submission, on attempt {attempt}.")
+            log("  RECONCILE_ROUNDS x RECONCILE_GAP in workflows.py is about")
+            log("  2 minutes, so the reconcile window is ample for a normal")
+            log("  submission. It says nothing yet about an interrupted one.")
+        else:
+            log(f"The task was not findable within {POLL_FOR}s even though the")
+            log("submission succeeded. That alone is a reconciliation problem.")
+        log("=" * 62)
+        return 0
+
     if task is not None:
-        log(f"VERDICT: the interrupted submission WAS recoverable.")
+        log("VERDICT: an INTERRUPTED submission WAS recoverable.")
         log(f"  found after {found_at:.1f}s, task id={task.get('id')}, "
             f"status={task.get('status')}")
         log("  reconcile_submission can resolve an uncertain submission, so")
         log("  the hold settles against the real task and no second")
         log("  generation is needed.")
-        log(f"  NOTE: it took {found_at:.1f}s to appear. RECONCILE_ROUNDS x")
-        log("  RECONCILE_GAP in workflows.py must exceed that, or the")
-        log("  workflow escalates a job that would have been found.")
+        log(f"  RECONCILE_ROUNDS x RECONCILE_GAP must exceed {found_at:.1f}s,")
+        log("  or the workflow escalates a job that would have been found.")
     else:
-        log(f"VERDICT: NOT found within {POLL_FOR}s.")
+        log(f"VERDICT: an interrupted submission was NOT found within {POLL_FOR}s.")
         log("  Either Kling never accepted it, or an accepted task is not")
         log("  queryable by external id this soon. These are NOT the same,")
         log("  and the API cannot tell them apart -- which is precisely why")

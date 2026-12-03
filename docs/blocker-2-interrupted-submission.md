@@ -11,6 +11,16 @@ workflow currently reconciles, and escalates to a human if
 reconciliation comes up empty. This test says whether reconciliation
 actually works against the live API, and how fast.
 
+## Measured so far (2026-12-03)
+
+A **normal** submission is findable by `external_task_id` **0.9 seconds**
+after submission, on the first poll. So the ~2 minute reconcile window in
+`workflows.py` is ample for the ordinary case.
+
+The interrupted case is still open. The first attempt used
+`KLING_CUT_AFTER=0.4`, and Kling answered in about 0.48s including the
+connection, so nothing was actually cut off. The default is now 0.15.
+
 ## Outcomes
 
 | Result | Meaning | Action |
@@ -31,8 +41,13 @@ At most one generation. If the response arrives before the cut, the
 script says so and the run is inconclusive as an interruption test —
 lower `KLING_CUT_AFTER` and try again only if you want a true one.
 
-Tunables: `KLING_CUT_AFTER` (default 0.4s), `KLING_POLL_SECONDS`
+Tunables: `KLING_CUT_AFTER` (default 0.15s), `KLING_POLL_SECONDS`
 (default 180), `KLING_TEST_DURATION` (default 3).
+
+If the response beats the cut, the script reports query latency only and
+makes no claim about the interrupted case — a cut request can behave
+differently, because Kling may still be creating the task when the
+connection drops.
 
 ## Why the timing matters
 
