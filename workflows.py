@@ -1,0 +1,299 @@
+"""Durable generation workflow.
+
+The only place money logic lives. Six invariants, each marked where enforced:
+
+  1. submit_generation NEVER auto-retries.                    SUBMIT_NO_RETRY
+  2. An uncertain submission is UNKNOWN, never FAILED.        self._unknown
+  3. Held credits are NEVER released while UNKNOWN.           refund gate
+  4. Resubmission requires authoritative evidence of
+     non-acceptance. "Not found" is not evidence.             _acquire_task
+  5. If acceptance cannot be established, escalate.           _escalate
+  6. One attempt never yields two billable generations
+     without a fresh authorization.                   DB: authorize_attempt
+                                                      + EXCLUDE constraint
+
+Determinism: all identifiers come from the workflow, never an activity.
+"""
+from dataclasses import dataclass
+from datetime import timedelta
+from enum import Enum
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError, ApplicationError
+
+with workflow.unsafe.imports_passed_through():
+    from activities import (
+        HoldResult,
+        ReconcileOutcome,
+        SubmitOutcome,
+        authorize_attempt,
+        escalate_unknown,
+        hold_credits,
+        poll_provider,
+        reconcile_submission,
+        record_attempt,
+        refund_hold,
+        settle_hold,
+        store_output,
+        submit_generation,
+    )
+
+
+class ProviderCapability(str, Enum):
+    """What the provider lets us PROVE about a submission."""
+
+    # Rejects a duplicate external id, so resubmitting the same id is itself
+    # an authoritative acceptance probe.
+    REJECTS_DUPLICATE_ID = "rejects_duplicate_id"
+    # Query only. Absence of a task never proves non-acceptance.
+    QUERY_ONLY = "query_only"
+
+
+# Kling stays QUERY_ONLY until the duplicate-rejection behaviour is verified
+# against the live production API. Flipping this line is a deliberate,
+# reviewed act — it is the difference between a safe probe and a double charge.
+PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
+    "kling": ProviderCapability.QUERY_ONLY,      # -> REJECTS_DUPLICATE_ID once verified
+    "minimax": ProviderCapability.QUERY_ONLY,
+    "seedance": ProviderCapability.QUERY_ONLY,
+}
+
+MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
+RECONCILE_ROUNDS = 5
+RECONCILE_GAP = timedelta(seconds=30)
+
+
+@dataclass
+class GenerateRequest:
+    user_id: str
+    prompt: str
+    provider: str
+    seconds: int
+    resolution: str
+    aspect: str
+    image_url: str | None = None
+
+
+@dataclass
+class GenerateResult:
+    asset_url: str
+    credits_charged: int
+    provider_job_id: str
+
+
+NON_RETRYABLE = ["InsufficientCredits", "ProviderRejected", "ContentPolicy"]
+
+STANDARD_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=60),
+    maximum_attempts=5,
+    non_retryable_error_types=NON_RETRYABLE,
+)
+
+# INVARIANT 1. Do not relax this. A retried POST is a duplicate charge.
+SUBMIT_NO_RETRY = RetryPolicy(maximum_attempts=1)
+
+RECONCILE_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=10),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(minutes=2),
+    maximum_attempts=6,
+)
+
+
+@workflow.defn
+class GenerateVideoWorkflow:
+    def __init__(self) -> None:
+        self._stage = "queued"
+        self._pct = 0
+        self._unknown = False
+
+    @workflow.query
+    def status(self) -> dict:
+        """The studio UI polls this. No status table needed."""
+        return {"stage": self._stage, "pct": self._pct, "unknown": self._unknown}
+
+    @workflow.run
+    async def run(self, req: GenerateRequest) -> GenerateResult:
+        idem_key = workflow.info().workflow_id
+        capability = PROVIDER_CAPABILITY[req.provider]
+
+        quoted = quote_credits(req.seconds, req.resolution)
+        reserve = int(quoted * 1.2)          # the "max credits" shown in the UI
+
+        self._stage = "reserving"
+        hold: HoldResult = await workflow.execute_activity(
+            hold_credits,
+            args=[req.user_id, reserve, idem_key],
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=STANDARD_RETRY,
+        )
+
+        charged = 0
+        try:
+            provider_job_id = await self._acquire_task(req, idem_key, capability)
+
+            self._stage = "rendering"
+            output_url = await workflow.execute_activity(
+                poll_provider,
+                args=[req.provider, provider_job_id],
+                start_to_close_timeout=timedelta(minutes=20),
+                heartbeat_timeout=timedelta(seconds=45),
+                retry_policy=RetryPolicy(
+                    initial_interval=timedelta(seconds=5),
+                    maximum_attempts=3,
+                    non_retryable_error_types=NON_RETRYABLE,
+                ),
+            )
+            self._pct = 85
+
+            self._stage = "storing"
+            asset_url = await workflow.execute_activity(
+                store_output,
+                args=[req.user_id, idem_key, output_url],
+                start_to_close_timeout=timedelta(minutes=10),
+                retry_policy=STANDARD_RETRY,
+            )
+            self._pct = 95
+
+            # The customer pays only now, and only the quote. The reserve
+            # above it is released.
+            self._stage = "settling"
+            charged = await workflow.execute_activity(
+                settle_hold,
+                args=[hold.hold_id, quoted, idem_key],
+                start_to_close_timeout=timedelta(seconds=30),
+                retry_policy=STANDARD_RETRY,
+            )
+
+            self._stage = "done"
+            self._pct = 100
+            return GenerateResult(asset_url, charged, provider_job_id)
+
+        except (ActivityError, ApplicationError):
+            # INVARIANT 3. UNKNOWN keeps the hold. Only a definitively
+            # unsubmitted or definitively failed job releases credits.
+            if charged == 0 and not self._unknown:
+                await workflow.execute_activity(
+                    refund_hold,
+                    args=[hold.hold_id, idem_key],
+                    start_to_close_timeout=timedelta(seconds=30),
+                    retry_policy=RetryPolicy(maximum_attempts=10),
+                )
+            self._stage = "unknown" if self._unknown else "failed"
+            raise
+
+    # ------------------------------------------------------------------
+    # Submission + reconciliation. The entire financial-safety surface.
+    # ------------------------------------------------------------------
+    async def _acquire_task(
+        self, req: GenerateRequest, idem_key: str, capability: ProviderCapability
+    ) -> str:
+        seq = 0
+        evidence: str | None = None
+
+        while True:
+            seq += 1
+
+            # INVARIANT 6. Mint the authorization that permits exactly one
+            # billable call. seq > 1 carries evidence or the DB rejects it.
+            authorization_id = await workflow.execute_activity(
+                authorize_attempt,
+                args=[idem_key, seq, "workflow_attempt", evidence, None],
+                start_to_close_timeout=timedelta(seconds=15),
+                retry_policy=STANDARD_RETRY,
+            )
+
+            self._stage = "submitting"
+            self._pct = 5
+
+            # Durable evidence committed before the paid call.
+            submission_id = await workflow.execute_activity(
+                record_attempt,
+                args=[idem_key, authorization_id, idem_key],
+                start_to_close_timeout=timedelta(seconds=15),
+                retry_policy=STANDARD_RETRY,
+            )
+
+            try:
+                out: SubmitOutcome = await workflow.execute_activity(
+                    submit_generation,
+                    args=[req, idem_key, submission_id],
+                    start_to_close_timeout=timedelta(seconds=120),
+                    retry_policy=SUBMIT_NO_RETRY,       # INVARIANT 1
+                )
+            except (ActivityError, ApplicationError):
+                # Uncertain. The POST may or may not have landed.
+                self._unknown = True                     # INVARIANT 2
+                self._stage = "unknown"
+
+                found = await self._reconcile(req, idem_key)
+                if found.provider_job_id:
+                    self._unknown = False
+                    return found.provider_job_id
+
+                # INVARIANT 4. "Not found" is not proof of non-acceptance.
+                # Only a provider that rejects duplicate ids gives us a safe
+                # probe, and only once.
+                if (
+                    capability is ProviderCapability.REJECTS_DUPLICATE_ID
+                    and seq < MAX_PROBE_ATTEMPTS
+                ):
+                    evidence = "probe: prior submission unresolved; duplicate-id probe authorized"
+                    continue
+
+                await self._escalate(req, idem_key, "submission_unresolved")
+
+            if out.duplicate_rejected:
+                # The provider refused the external id as already existing.
+                # That IS authoritative proof of a prior acceptance.
+                found = await self._reconcile(req, idem_key)
+                if found.provider_job_id:
+                    self._unknown = False
+                    return found.provider_job_id
+                # It says the task exists but will not show it. Do not guess,
+                # do not resubmit. A human resolves this.
+                self._unknown = True
+                await self._escalate(req, idem_key, "duplicate_rejected_but_not_queryable")
+
+            return out.provider_job_id
+
+    async def _reconcile(self, req: GenerateRequest, idem_key: str) -> ReconcileOutcome:
+        """Bounded rounds, spaced out so an eventually-consistent listing settles."""
+        last = ReconcileOutcome(provider_job_id=None)
+        for i in range(RECONCILE_ROUNDS):
+            last = await workflow.execute_activity(
+                reconcile_submission,
+                args=[req.provider, idem_key, req.user_id],
+                start_to_close_timeout=timedelta(seconds=60),
+                retry_policy=RECONCILE_RETRY,
+            )
+            if last.provider_job_id:
+                return last
+            if i < RECONCILE_ROUNDS - 1:
+                await workflow.sleep(RECONCILE_GAP)
+        return last
+
+    async def _escalate(self, req: GenerateRequest, idem_key: str, reason: str):
+        """Terminal UNKNOWN. The hold stays held. A human resolves it."""
+        self._unknown = True
+        self._stage = "unknown"
+        await workflow.execute_activity(
+            escalate_unknown,
+            args=[idem_key, req.user_id, req.provider, reason],
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=10),
+        )
+        raise ApplicationError(
+            f"SubmissionUnknown: {reason}",
+            type="SubmissionUnknown",
+            non_retryable=True,
+        )
+
+
+def quote_credits(seconds: int, resolution: str) -> int:
+    """Pure. Safe to call inside the workflow."""
+    multiplier = {"480p": 1.0, "720p": 1.8, "1080p": 3.0}[resolution]
+    return max(1, round((seconds / 5) * 25 * multiplier))
