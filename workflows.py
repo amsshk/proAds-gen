@@ -71,6 +71,7 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     "kling": ProviderCapability.REJECTS_DUPLICATE_ID,
     "minimax": ProviderCapability.QUERY_ONLY,
     "seedance": ProviderCapability.QUERY_ONLY,
+    "seedance_flash": ProviderCapability.QUERY_ONLY,
     # Wan 3.0 direct (Alibaba Model Studio): task id to poll, but no
     # idempotency key and no lookup by our id. See WanClient.
     "wan": ProviderCapability.QUERY_ONLY,
@@ -90,6 +91,7 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     "kling": ("720p",),
     "minimax": ("720p", "1080p"),
     "seedance": ("480p", "720p", "1080p"),
+    "seedance_flash": ("480p", "720p"),
     "wan": ("480p", "720p", "1080p"),
     "grok": ("480p", "720p", "1080p"),
     # Images are sized in pixels, not tiers; "1024" is the label the UI
@@ -111,11 +113,13 @@ PER_SECOND_CREDITS: dict[str, dict[str, int]] = {
     # BytePlus no-video-input examples at 16:9. Keep this estimate
     # separate from the rate for video references, edits and extensions.
     "seedance": {"480p": 17, "720p": 37, "1080p": 91},
+    # $0.34 / $0.76 per 5s at 480p / 720p, multiplied by 1.6 and rounded up.
+    "seedance_flash": {"480p": 11, "720p": 25},
 }
 
 # Longest clip each provider makes. Wan goes to 30 s; the rest stay on
 # the 3-15 s range quote_credits has always priced.
-MAX_SECONDS: dict[str, int] = {"wan": 30, "seedance": 30}
+MAX_SECONDS: dict[str, int] = {"wan": 30, "seedance": 30, "seedance_flash": 30}
 DEFAULT_MAX_SECONDS = 15
 
 # 720p is the baseline, priced at 1.0.

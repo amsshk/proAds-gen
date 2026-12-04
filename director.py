@@ -45,6 +45,7 @@ VIDEO_ROUTE = ("kling", "720p")
 IMAGE_ROUTE = ("cloudflare", "1024")
 MANUAL_MODELS = {
     "dreamina-seedance-2-5-260628": ("video", "seedance"),
+    "dreamina-seedance-2-5-flash-261115": ("video", "seedance_flash"),
     "grok-imagine-video-1.5": ("video", "grok"),
     "gemini-nano-banana-2.1": ("image", "nano_banana"),
 }
@@ -252,7 +253,9 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         raise ValueError("quality must be preview, standard or hd")
     if manual:
         provider = manual[1]
-        lengths = WAN_LENGTHS if provider == "seedance" else VIDEO_LENGTHS
+        if provider == "seedance_flash" and quality == "hd":
+            raise ValueError("Seedance 2.5 Flash supports 480p and 720p")
+        lengths = WAN_LENGTHS if provider in {"seedance", "seedance_flash"} else VIDEO_LENGTHS
         resolution = QUALITIES[quality]
     elif "wan" in providers:
         provider, lengths = "wan", WAN_LENGTHS

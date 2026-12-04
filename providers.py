@@ -571,6 +571,10 @@ class SeedanceClient:
         return None
 
 
+class SeedanceFlashClient(SeedanceClient):
+    MODEL = "dreamina-seedance-2-5-flash-261115"
+
+
 IMAGE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
@@ -618,7 +622,7 @@ class NanoBananaClient:
 _REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
                  "wan": WanClient, "cloudflare": CloudflareClient,
                  "grok": GrokVideoClient, "nano_banana": NanoBananaClient,
-                 "seedance": SeedanceClient}
+                 "seedance": SeedanceClient, "seedance_flash": SeedanceFlashClient}
 
 
 def client_for(provider: str):
