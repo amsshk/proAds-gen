@@ -365,7 +365,9 @@ class WanClient:
     must copy the file to R2 well inside that.
     """
 
-    BASE = os.environ.get("WAN_BASE_URL", "https://dashscope-intl.aliyuncs.com")
+    # /keys saves Alibaba's key under DashScope's own names; accept both.
+    BASE = (os.environ.get("WAN_BASE_URL") or os.environ.get("DASHSCOPE_BASE_URL")
+            or "https://dashscope-intl.aliyuncs.com")
     CREATE_PATH = "/api/v1/services/aigc/video-generation/video-synthesis"
     # Creation errors that mean "nothing was created". Retrying them
     # changes nothing; the workflow releases the hold.
@@ -374,7 +376,7 @@ class WanClient:
                    "Throttling", "Throttling.RateQuota"}
 
     def __init__(self) -> None:
-        self._token = os.environ["WAN_API_KEY"]
+        self._token = os.environ.get("WAN_API_KEY") or os.environ["DASHSCOPE_API_KEY"]
         self._model = os.environ.get("WAN_MODEL", "wan3.0-video")
 
     def _headers(self, async_task: bool = False) -> dict:
