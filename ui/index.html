@@ -462,13 +462,29 @@ const quote = s => Math.max(1, Math.round((s/5) * 45));
 const $ = id => document.getElementById(id);
 
 const secondsEl = $("seconds"), quoteEl = $("quote"), errEl = $("err");
-function refresh(){
-  const s = +secondsEl.value;
-  if (![5, 10, 15].includes(s)){ quoteEl.textContent = "5, 10 or 15 seconds"; return; }
-  const q = quote(s);
-  quoteEl.textContent = q + " credits · " + Math.round(q*1.2) + " held";
+/* The price comes from the server, from the same code that holds and
+   charges, so what the customer sees is what they pay. Nothing runs and
+   nothing is held for a quote. */
+let quoteSeq = 0;
+async function refresh(){
+  const mine = ++quoteSeq;
+  const body = { media:"video", seconds:+secondsEl.value, quality:$("quality").value,
+                 aspect:$("aspect").value, audio:$("audio").value === "on",
+                 prompt:$("p") ? $("p").value : "", capability };
+  try {
+    const q = USE_MOCK ? {credits:quote(body.seconds), held:Math.round(quote(body.seconds)*1.2)}
+                       : await api("/api/quote", { method:"POST", body: JSON.stringify(body) });
+    if (mine !== quoteSeq) return;
+    quoteEl.textContent = q.credits + " credits ($" + (q.credits/100).toFixed(2) + ") · " + q.held + " held";
+    $("go") && ($("go").disabled = false);
+  } catch (e){
+    if (mine !== quoteSeq) return;
+    quoteEl.textContent = (e && e.message) || "Price unavailable";
+    $("go") && ($("go").disabled = true);
+  }
 }
-secondsEl.addEventListener("change", refresh); refresh();
+["seconds","quality","aspect","audio"].forEach(id => $(id).addEventListener("change", refresh));
+refresh();
 
 let capability = "product";
 document.querySelectorAll(".cap").forEach(b => b.onclick = () => {

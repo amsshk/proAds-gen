@@ -238,6 +238,24 @@ async def route_generate(client: Client, scope: dict, body: bytes) -> tuple[int,
     }
 
 
+def quote_for(payload: dict) -> dict:
+    """The exact price the customer will be charged, before anything runs.
+
+    Same parse, same Director, same quote_credits and the same 1.2x hold
+    as route_generate and the workflow use, so the number on the button
+    cannot drift from the number that is held and charged. Starts no
+    workflow, holds nothing, needs no session.
+    """
+    # Nothing is started, so no token is needed; the price does not
+    # depend on the words, so an empty box still gets a price.
+    payload = {**payload, "request_token": "quote-only-starts-nothing",
+               "prompt": payload.get("prompt") or "your product"}
+    req, _, plan = parse_and_direct(payload, "quote")
+    credits = quote_credits(req.provider, req.seconds, req.resolution)
+    return {"credits": credits, "held": int(credits * 1.2),
+            "summary": plan.client_summary, "suggest_hd": plan.suggest_hd}
+
+
 async def route_status(client: Client, scope: dict, wid: str) -> tuple[int, dict]:
     user_id = await resolve_user_id(scope)
     check_workflow_id(wid)
@@ -304,6 +322,8 @@ def match(path: str) -> tuple[str, str | None] | None:
             return name, path[len(prefix):]
     if path == "/api/health":
         return "health", None
+    if path == "/api/quote":
+        return "quote", None
     return None
 
 
@@ -359,6 +379,16 @@ async def app(scope: dict, receive, send) -> None:
     try:
         if name == "health":
             return await send_json(send, 200, {"ok": True})
+
+        if name == "quote":
+            if method != "POST":
+                raise HttpError(405, "method not allowed")
+            body = await read_body(receive)
+            try:
+                payload = json.loads(body or b"{}")
+            except json.JSONDecodeError:
+                raise HttpError(400, "invalid json")
+            return await send_json(send, 200, quote_for(payload))
 
         if name == "generate":
             if method != "POST":

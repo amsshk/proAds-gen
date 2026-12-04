@@ -125,6 +125,16 @@ b, _ = api.parse_generate(dict(GOOD), "u")
 check("same input -> identical request (double-click safe)", a == b)
 rejects("rejects unknown quality", {**GOOD, "quality": "ultra"})
 rejects("hd refused while only kling is public", {**GOOD, "quality": "hd"})
+qt = api.quote_for({"seconds": 10})
+check("quote with empty prompt works", qt["credits"] == 90 and qt["held"] == 108)
+g, _ = api.parse_generate({**GOOD, "seconds": 10}, "u")
+check("quote equals what generate charges",
+      qt["credits"] == api.quote_credits(g.provider, g.seconds, g.resolution))
+check("quote never names a model", "kling" not in str(qt).lower())
+try:
+    api.quote_for({"quality": "hd"}); check("quote refuses hd on kling", False)
+except api.HttpError as e:
+    check("quote refuses hd on kling", e.status == 400)
 check("wan is NOT public by default", "wan" not in api.PUBLIC_PROVIDERS)
 check("30 s snaps to 15 while wan is off",
       api.parse_generate({**GOOD, "seconds": 30}, "u")[0].seconds == 15)
