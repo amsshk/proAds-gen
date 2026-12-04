@@ -154,13 +154,17 @@ def parse_and_direct(payload: dict, user_id: str):
     if not isinstance(capability, str):
         capability = "product"
 
+    quality = payload.get("quality", "standard")
+    if quality not in ("preview", "standard", "hd"):
+        raise HttpError(400, "quality must be preview, standard or hd")
+
     audio = payload.get("audio", True)
     if not isinstance(audio, bool):
         raise HttpError(400, "audio must be true or false")
 
     try:
         plan = direct(prompt, media=media, seconds=seconds, aspect=aspect,
-                      capability=capability, audio=audio,
+                      capability=capability, audio=audio, quality=quality,
                       providers=frozenset(PUBLIC_PROVIDERS))
     except ValueError as e:
         raise HttpError(400, str(e))
@@ -230,6 +234,7 @@ async def route_generate(client: Client, scope: dict, body: bytes) -> tuple[int,
         "workflow_id": workflow_id,
         "credits_quoted": quote_credits(req.provider, req.seconds, req.resolution),
         "summary": plan.client_summary,
+        "suggest_hd": plan.suggest_hd,
     }
 
 

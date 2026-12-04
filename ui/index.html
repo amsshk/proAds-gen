@@ -298,6 +298,9 @@ footer{border-top:1px solid var(--line);margin-top:90px;padding:22px 0 50px;
         <label>Aspect
           <select id="aspect"><option>16:9</option><option>9:16</option><option>1:1</option></select>
         </label>
+        <label>Quality
+          <select id="quality"><option value="standard">Standard 720p</option><option value="hd">HD 1080p</option><option value="preview">Preview 480p</option></select>
+        </label>
         <label>Sound
           <select id="audio"><option value="on">On</option><option value="off">Off</option></select>
         </label>
@@ -523,12 +526,12 @@ $("form").addEventListener("submit", async e => {
 
   let id;
   try {
-    let summary;
-    ({workflow_id:id, summary} = await api("/api/generate", {
+    let summary, suggest_hd;
+    ({workflow_id:id, summary, suggest_hd} = await api("/api/generate", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({
         request_token: tok.value, prompt, capability,
-        media:"video", seconds, audio: $("audio").value === "on",
+        media:"video", seconds, quality: $("quality").value, audio: $("audio").value === "on",
         aspect: $("aspect").value, image_url:null,
       }),
     }));
@@ -537,7 +540,10 @@ $("form").addEventListener("submit", async e => {
     go.disabled = false; go.textContent = "Generate"; return;
   }
 
-  if (summary){ $("note").textContent = summary; $("note").classList.add("show"); }
+  if (summary){
+    $("note").textContent = summary + (suggest_hd ? " Tip: HD 1080p suits this kind of ad (2x the price)." : "");
+    $("note").classList.add("show");
+  }
 
   clearInterval(timer);
   timer = setInterval(async () => {

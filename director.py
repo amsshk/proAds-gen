@@ -34,7 +34,13 @@ CAPABILITIES = ("product", "cinema", "clone")
 # it is the cheapest 1080p we have and the only one that does 30 s.
 # Otherwise Kling 4.0 Flash, which is 720p only. Images are Cloudflare
 # FLUX schnell at the one size it is priced for.
-WAN_ROUTE = ("wan", "1080p")
+WAN_ROUTE = ("wan", "720p")
+
+# The customer picks the quality; the Director never upgrades it on its
+# own, because HD doubles the price. Standard is the default.
+QUALITIES = {"preview": "480p", "standard": "720p", "hd": "1080p"}
+# Looks where HD is worth suggesting (the customer still decides).
+HD_WORTHY = {"luxury", "fashion", "property"}
 VIDEO_ROUTE = ("kling", "720p")
 IMAGE_ROUTE = ("cloudflare", "1024")
 
@@ -161,6 +167,8 @@ class Plan:
     client_summary: str
     direction: dict = field(default_factory=dict)
     audio: bool = True
+    quality: str = "standard"
+    suggest_hd: bool = False
 
 
 def _clean_scene(prompt: str) -> str:
@@ -177,7 +185,7 @@ SILENT = "silent video: no music, no sound effects, no dialogue"
 
 def direct(prompt: str, *, media: str = "video", seconds: int = 5,
            aspect: str = "16:9", capability: str = "product",
-           audio: bool = True,
+           audio: bool = True, quality: str = "standard",
            providers: frozenset[str] = frozenset({"kling", "cloudflare"}),
            ) -> Plan:
     """Plan one job. Raises ValueError on input the API should reject."""
@@ -209,9 +217,16 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
                     model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
                     {"lighting": look.lighting}, audio=False)
 
+    if quality not in QUALITIES:
+        raise ValueError("quality must be preview, standard or hd")
     if "wan" in providers:
-        (provider, resolution), lengths = WAN_ROUTE, WAN_LENGTHS
+        provider, lengths = "wan", WAN_LENGTHS
+        resolution = QUALITIES[quality]
     else:
+        # Kling 4.0 Flash makes 720p only. Refuse rather than quietly give
+        # the customer a different quality from the one they chose.
+        if quality != "standard":
+            raise ValueError(f"{quality} quality is not available yet")
         (provider, resolution), lengths = VIDEO_ROUTE, VIDEO_LENGTHS
     secs = snap_length(int(seconds), lengths)
     camera = look.camera
@@ -235,9 +250,12 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         f"Locks: {LOCKS}",
     ))
     shape = {"16:9": "wide", "9:16": "vertical", "1:1": "square"}[aspect]
-    hd = " HD" if resolution == "1080p" else ""
+    hd = {"1080p": " HD", "480p": " preview"}.get(resolution, "")
     summary = f"{secs}-second {shape}{hd} video with {look.summary}."
     return Plan("video", provider, resolution, secs, aspect,
                 model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
                 {"camera": camera, "lighting": look.lighting,
-                 "audio": look.audio if audio else SILENT}, audio=audio)
+                 "audio": look.audio if audio else SILENT}, audio=audio,
+                quality=quality,
+                suggest_hd=(quality == "standard" and provider == "wan"
+                            and (look.name in HD_WORTHY or capability == "cinema")))

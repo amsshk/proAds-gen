@@ -123,6 +123,8 @@ check("strips prompt whitespace",
 a, _ = api.parse_generate(dict(GOOD), "u")
 b, _ = api.parse_generate(dict(GOOD), "u")
 check("same input -> identical request (double-click safe)", a == b)
+rejects("rejects unknown quality", {**GOOD, "quality": "ultra"})
+rejects("hd refused while only kling is public", {**GOOD, "quality": "hd"})
 check("wan is NOT public by default", "wan" not in api.PUBLIC_PROVIDERS)
 check("30 s snaps to 15 while wan is off",
       api.parse_generate({**GOOD, "seconds": 30}, "u")[0].seconds == 15)
