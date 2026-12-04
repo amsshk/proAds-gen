@@ -74,6 +74,7 @@ run "3c. director        (tests/test_director.py)" python3 tests/test_director.p
 run "3e. wan client      (tests/test_wan_client.py)" python3 tests/test_wan_client.py
 run "3d. API boundary    (tests/test_api.py)" python3 tests/test_api.py
 run "4. worker under Temporal (tests/test_worker.py)" timeout 480 python3 tests/test_worker.py
+run "4b. wan worker under Temporal (tests/test_worker_wan.py)" timeout 480 python3 tests/test_worker_wan.py
 
 echo
 echo "=============================================================="
