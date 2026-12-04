@@ -463,8 +463,63 @@ class WanClient:
         return None
 
 
+class GrokVideoClient:
+    BASE = "https://api.x.ai/v1/videos"
+    MODEL = "grok-imagine-video-1.5"
+
+    def __init__(self) -> None:
+        key = os.environ.get("XAI_API_KEY")
+        if not key:
+            raise ProviderRejected("XAI_API_KEY is required")
+        self.headers = {"Authorization": f"Bearer {key}"}
+
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
+        # xAI returns its own request ID and does not document a caller ID.
+        body = {
+            "model": self.MODEL,
+            "prompt": req.prompt,
+            "duration": req.seconds,
+            "resolution": req.resolution,
+            "generate_audio": req.audio,
+        }
+        if req.image_url:
+            body["image"] = {"url": req.image_url}
+        else:
+            body["aspect_ratio"] = req.aspect
+
+        async with httpx.AsyncClient(timeout=SUBMIT_TIMEOUT) as client:
+            response = await client.post(f"{self.BASE}/generations", json=body,
+                                         headers=self.headers)
+        if response.status_code in {400, 401, 403, 404, 422, 429}:
+            raise ProviderRejected(f"xAI rejected generation (HTTP {response.status_code})")
+        response.raise_for_status()
+        request_id = _json(response).get("request_id")
+        if not isinstance(request_id, str) or not request_id:
+            raise RuntimeError("xAI returned no video request ID")
+        return request_id
+
+    async def status(self, provider_job_id: str) -> TaskStatus:
+        async with httpx.AsyncClient(timeout=POLL_TIMEOUT) as client:
+            response = await client.get(f"{self.BASE}/{provider_job_id}", headers=self.headers)
+        response.raise_for_status()
+        payload = _json(response)
+        status = payload.get("status")
+        if status == "pending":
+            return TaskStatus(done=False, failed=False)
+        if status == "failed":
+            return TaskStatus(done=True, failed=True, detail="xAI reported a failed generation")
+        url = (payload.get("video") or {}).get("url")
+        if status != "done" or not isinstance(url, str) or not url.startswith("https://"):
+            raise RuntimeError("xAI returned an unexpected video status or result")
+        return TaskStatus(done=True, failed=False, output_url=url)
+
+    async def find_by_external_id(self, external_task_id: str) -> None:
+        return None
+
+
 _REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
-                 "wan": WanClient, "cloudflare": CloudflareClient}
+                 "wan": WanClient, "cloudflare": CloudflareClient,
+                 "grok": GrokVideoClient}
 
 
 def client_for(provider: str):

@@ -74,6 +74,7 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     # Wan 3.0 direct (Alibaba Model Studio): task id to poll, but no
     # idempotency key and no lookup by our id. See WanClient.
     "wan": ProviderCapability.QUERY_ONLY,
+    "grok": ProviderCapability.QUERY_ONLY,
     # Cloudflare Workers AI returns the image in the POST response. No
     # task id, no external id, no history endpoint. See CloudflareClient.
     "cloudflare": ProviderCapability.NO_RECONCILE,
@@ -89,6 +90,7 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     "minimax": ("720p", "1080p"),
     "seedance": ("720p", "1080p"),
     "wan": ("480p", "720p", "1080p"),
+    "grok": ("480p", "720p", "1080p"),
     # Images are sized in pixels, not tiers; "1024" is the label the UI
     # shows and the only value quote_credits prices for this provider.
     "cloudflare": ("1024",),
@@ -101,6 +103,9 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
 # 480p 8, 720p 16, 1080p 32 credits per second.
 PER_SECOND_CREDITS: dict[str, dict[str, int]] = {
     "wan": {"480p": 8, "720p": 16, "1080p": 32},
+    # xAI 1.5 costs 8/14/25 cents per second. Round the 1.6x rate
+    # up to whole credits. Image inputs add two credits per request.
+    "grok": {"480p": 13, "720p": 23, "1080p": 40},
 }
 
 # Longest clip each provider makes. Wan goes to 30 s; the rest stay on
@@ -199,7 +204,8 @@ class GenerateVideoWorkflow:
             )
         capability = PROVIDER_CAPABILITY[req.provider]
 
-        quoted = quote_credits(req.provider, req.seconds, req.resolution)
+        quoted = quote_credits(req.provider, req.seconds, req.resolution,
+                               has_image=bool(req.image_url))
         reserve = int(quoted * 1.2)          # the "max credits" shown in the UI
 
         self._stage = "reserving"
@@ -388,7 +394,7 @@ class GenerateVideoWorkflow:
         )
 
 
-def quote_credits(provider: str, seconds: int, resolution: str) -> int:
+def quote_credits(provider: str, seconds: int, resolution: str, *, has_image: bool = False) -> int:
     """Pure. Safe to call inside the workflow.
 
     Raises rather than guessing when the provider does not offer the
@@ -421,6 +427,8 @@ def quote_credits(provider: str, seconds: int, resolution: str) -> int:
             type="UnsupportedDuration", non_retryable=True,
         )
     if provider in PER_SECOND_CREDITS:
-        return seconds * PER_SECOND_CREDITS[provider][resolution]
+        return seconds * PER_SECOND_CREDITS[provider][resolution] + (
+            2 if provider == "grok" and has_image else 0
+        )
     return max(1, round((seconds / 5) * BASE_CREDITS_PER_5S
                         * RESOLUTION_MULTIPLIER[resolution]))

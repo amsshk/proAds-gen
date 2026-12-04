@@ -47,7 +47,7 @@ _stub("workflows",
                             "seedance": ("720p", "1080p"),
                             "wan": ("480p", "720p", "1080p"),
                             "cloudflare": ("1024",)},
-      quote_credits=lambda p, s, r: max(1, round(s / 5 * 45)))
+      quote_credits=lambda p, s, r, *, has_image=False: max(1, round(s / 5 * 45)))
 _stub("client", connect=None, get_status=None, start_generation=None)
 
 import api  # noqa: E402

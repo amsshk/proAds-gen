@@ -176,6 +176,17 @@ def _clean_scene(prompt: str) -> str:
     return scene[:1].upper() + scene[1:]
 
 
+def _bottle_lighting(scene: str) -> str:
+    description = scene.casefold()
+    if re.search(r"\b(?:glossy black|black glass|dark glass)\b", description):
+        return ("narrow rim lights outline the dark bottle, with a soft front fill "
+                "to keep the label readable and reflections off the lettering")
+    if re.search(r"\b(?:clear glass|transparent glass|clear bottle)\b", description):
+        return ("soft side lighting brings out the glass edges, with gentle front "
+                "fill to keep the label readable")
+    return "soft lighting shaped around the bottle in the reference, with a readable label"
+
+
 # Kling 4.0 Flash has no audio setting in its API (settings are only
 # resolution, aspect_ratio and duration), so silence is asked for in the
 # prompt. The model usually obeys but it is not a guarantee; strip the
@@ -186,6 +197,8 @@ SILENT = "silent video: no music, no sound effects, no dialogue"
 def direct(prompt: str, *, media: str = "video", seconds: int = 5,
            aspect: str = "16:9", capability: str = "product",
            audio: bool = True, quality: str = "standard",
+           has_reference_image: bool = False,
+           model: str | None = None,
            providers: frozenset[str] = frozenset({"kling", "cloudflare"}),
            ) -> Plan:
     """Plan one job. Raises ValueError on input the API should reject."""
@@ -200,6 +213,10 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         raise ValueError("prompt is required")
 
     look = detect_look(scene)
+
+    if model is not None and (
+            model != "grok-imagine-video-1.5" or media != "video" or "grok" not in providers):
+        raise ValueError("selected model is unavailable")
 
     if media == "image":
         provider, resolution = IMAGE_ROUTE
@@ -219,7 +236,10 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
 
     if quality not in QUALITIES:
         raise ValueError("quality must be preview, standard or hd")
-    if "wan" in providers:
+    if model == "grok-imagine-video-1.5":
+        provider, lengths = "grok", VIDEO_LENGTHS
+        resolution = QUALITIES[quality]
+    elif "wan" in providers:
         provider, lengths = "wan", WAN_LENGTHS
         resolution = QUALITIES[quality]
     else:
@@ -238,23 +258,32 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         # route is live.
         camera = f"{camera}, matching the move the customer described"
 
+    lighting = look.lighting
+    locks = LOCKS
+    reference = ""
+    if has_reference_image and capability == "product":
+        reference = "Use the supplied product photo as the first frame and visual reference. "
+        locks = LOCKS.replace("exactly as described", "as shown in the reference image")
+        if re.search(r"\b(?:perfume|parfum|fragrance|oud|cologne)s?\b", scene, re.I):
+            lighting = _bottle_lighting(scene)
+
     # Kling's guide: scene first, then one camera move, lighting, physics,
     # audio, and the locks last. One main action, one move.
     model_prompt = "\n".join((
-        f"Scene: {scene}. One continuous {secs}-second shot, real-time "
+        f"Scene: {reference}{scene}. One continuous {secs}-second shot, real-time "
         "motion.",
         f"Camera: {camera}.",
-        f"Lighting: {look.lighting}.",
+        f"Lighting: {lighting}.",
         f"Physics: {look.physics}.",
         f"Audio: {look.audio if audio else SILENT}.",
-        f"Locks: {LOCKS}",
+        f"Locks: {locks}",
     ))
     shape = {"16:9": "wide", "9:16": "vertical", "1:1": "square"}[aspect]
     hd = {"1080p": " HD", "480p": " preview"}.get(resolution, "")
     summary = f"{secs}-second {shape}{hd} video with {look.summary}."
     return Plan("video", provider, resolution, secs, aspect,
                 model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
-                {"camera": camera, "lighting": look.lighting,
+                {"camera": camera, "lighting": lighting,
                  "audio": look.audio if audio else SILENT}, audio=audio,
                 quality=quality,
                 suggest_hd=(quality == "standard" and provider == "wan"

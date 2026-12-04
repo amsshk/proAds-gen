@@ -53,6 +53,8 @@ PUBLIC_PROVIDERS = {"kling", "cloudflare"}
 # Turning it on is one setting, WAN_PUBLIC=1, and a restart.
 if os.environ.get("WAN_PUBLIC") == "1":
     PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"wan"}
+if os.environ.get("GROK_PUBLIC") == "1":
+    PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"grok"}
 
 # A typo here would silently reject every request, so it is checked at
 # import rather than discovered by a customer.
@@ -162,9 +164,15 @@ def parse_and_direct(payload: dict, user_id: str):
     if not isinstance(audio, bool):
         raise HttpError(400, "audio must be true or false")
 
+    model = payload.get("model")
+    if model is not None and not isinstance(model, str):
+        raise HttpError(400, "model must be a string")
+
     try:
         plan = direct(prompt, media=media, seconds=seconds, aspect=aspect,
                       capability=capability, audio=audio, quality=quality,
+                      has_reference_image=bool(image_url),
+                      model=model,
                       providers=frozenset(PUBLIC_PROVIDERS))
     except ValueError as e:
         raise HttpError(400, str(e))
@@ -232,7 +240,8 @@ async def route_generate(client: Client, scope: dict, body: bytes) -> tuple[int,
     # No model or provider name goes back to the customer.
     return 200, {
         "workflow_id": workflow_id,
-        "credits_quoted": quote_credits(req.provider, req.seconds, req.resolution),
+        "credits_quoted": quote_credits(
+            req.provider, req.seconds, req.resolution, has_image=bool(req.image_url)),
         "summary": plan.client_summary,
         "suggest_hd": plan.suggest_hd,
     }
@@ -251,7 +260,8 @@ def quote_for(payload: dict) -> dict:
     payload = {**payload, "request_token": "quote-only-starts-nothing",
                "prompt": payload.get("prompt") or "your product"}
     req, _, plan = parse_and_direct(payload, "quote")
-    credits = quote_credits(req.provider, req.seconds, req.resolution)
+    credits = quote_credits(
+        req.provider, req.seconds, req.resolution, has_image=bool(req.image_url))
     return {"credits": credits, "held": int(credits * 1.2),
             "summary": plan.client_summary, "suggest_hd": plan.suggest_hd}
 
