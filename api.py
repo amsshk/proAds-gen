@@ -149,9 +149,13 @@ def parse_and_direct(payload: dict, user_id: str):
     if not isinstance(capability, str):
         capability = "product"
 
+    audio = payload.get("audio", True)
+    if not isinstance(audio, bool):
+        raise HttpError(400, "audio must be true or false")
+
     try:
         plan = direct(prompt, media=media, seconds=seconds, aspect=aspect,
-                      capability=capability)
+                      capability=capability, audio=audio)
     except ValueError as e:
         raise HttpError(400, str(e))
 

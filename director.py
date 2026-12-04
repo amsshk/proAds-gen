@@ -164,8 +164,16 @@ def _clean_scene(prompt: str) -> str:
     return scene[:1].upper() + scene[1:]
 
 
+# Kling 4.0 Flash has no audio setting in its API (settings are only
+# resolution, aspect_ratio and duration), so silence is asked for in the
+# prompt. The model usually obeys but it is not a guarantee; strip the
+# track after download if a customer must get a silent file.
+SILENT = "silent video: no music, no sound effects, no dialogue"
+
+
 def direct(prompt: str, *, media: str = "video", seconds: int = 5,
-           aspect: str = "16:9", capability: str = "product") -> Plan:
+           aspect: str = "16:9", capability: str = "product",
+           audio: bool = True) -> Plan:
     """Plan one job. Raises ValueError on input the API should reject."""
     if media not in ("video", "image"):
         raise ValueError("media must be video or image")
@@ -214,7 +222,7 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         f"Camera: {camera}.",
         f"Lighting: {look.lighting}.",
         f"Physics: {look.physics}.",
-        f"Audio: {look.audio}.",
+        f"Audio: {look.audio if audio else SILENT}.",
         f"Locks: {LOCKS}",
     ))
     shape = {"16:9": "wide", "9:16": "vertical", "1:1": "square"}[aspect]
@@ -222,4 +230,4 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
     return Plan("video", provider, resolution, secs, aspect,
                 model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
                 {"camera": camera, "lighting": look.lighting,
-                 "audio": look.audio})
+                 "audio": look.audio if audio else SILENT})

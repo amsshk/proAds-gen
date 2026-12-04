@@ -69,6 +69,13 @@ check("unknown capability falls back", direct("x", capability="nope").provider =
 long = direct("word " * 2000)
 check("prompt stays under Kling's limit", len(long.model_prompt) <= MAX_PROMPT_CHARS)
 
+print("director: audio")
+quiet = direct("perfume bottle", audio=False)
+check("audio off asks for silence", "Audio: silent video" in quiet.model_prompt)
+check("audio off drops the chime", "chime" not in quiet.model_prompt)
+check("audio on keeps the look's sound", "chime" in direct("perfume bottle").model_prompt)
+check("audio changes the plan (so a new workflow id)", quiet != direct("perfume bottle"))
+
 print("director: rejects")
 raises("empty prompt", lambda: direct("   "))
 raises("bad media", lambda: direct("x", media="audio"))

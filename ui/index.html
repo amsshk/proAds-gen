@@ -298,6 +298,9 @@ footer{border-top:1px solid var(--line);margin-top:90px;padding:22px 0 50px;
         <label>Aspect
           <select id="aspect"><option>16:9</option><option>9:16</option><option>1:1</option></select>
         </label>
+        <label>Sound
+          <select id="audio"><option value="on">On</option><option value="off">Off</option></select>
+        </label>
         <span id="quote">45 credits · 54 held</span>
       </div>
       <div class="err" id="err"></div>
@@ -525,7 +528,7 @@ $("form").addEventListener("submit", async e => {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({
         request_token: tok.value, prompt, capability,
-        media:"video", seconds,
+        media:"video", seconds, audio: $("audio").value === "on",
         aspect: $("aspect").value, image_url:null,
       }),
     }));
