@@ -71,6 +71,9 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     "kling": ProviderCapability.REJECTS_DUPLICATE_ID,
     "minimax": ProviderCapability.QUERY_ONLY,
     "seedance": ProviderCapability.QUERY_ONLY,
+    # Wan 3.0 direct (Alibaba Model Studio): task id to poll, but no
+    # idempotency key and no lookup by our id. See WanClient.
+    "wan": ProviderCapability.QUERY_ONLY,
     # Cloudflare Workers AI returns the image in the POST response. No
     # task id, no external id, no history endpoint. See CloudflareClient.
     "cloudflare": ProviderCapability.NO_RECONCILE,
@@ -85,10 +88,25 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     "kling": ("720p",),
     "minimax": ("720p", "1080p"),
     "seedance": ("720p", "1080p"),
+    "wan": ("480p", "720p", "1080p"),
     # Images are sized in pixels, not tiers; "1024" is the label the UI
     # shows and the only value quote_credits prices for this provider.
     "cloudflare": ("1024",),
 }
+
+# Wan is priced from its own cost, not the shared curve below. Alibaba
+# (Singapore) charges per output second: 480P $0.05, 720P $0.10, 1080P
+# $0.20 (wan3.0-video, model page, read 2026-12-04). Customer price is
+# cost x 1.6 (the agreed markup), at 1 credit = $0.01:
+# 480p 8, 720p 16, 1080p 32 credits per second.
+PER_SECOND_CREDITS: dict[str, dict[str, int]] = {
+    "wan": {"480p": 8, "720p": 16, "1080p": 32},
+}
+
+# Longest clip each provider makes. Wan goes to 30 s; the rest stay on
+# the 3-15 s range quote_credits has always priced.
+MAX_SECONDS: dict[str, int] = {"wan": 30}
+DEFAULT_MAX_SECONDS = 15
 
 # 720p is the baseline, priced at 1.0.
 RESOLUTION_MULTIPLIER: dict[str, float] = {
@@ -396,10 +414,13 @@ def quote_credits(provider: str, seconds: int, resolution: str) -> int:
     if provider in IMAGE_PROVIDERS:
         return IMAGE_CREDITS
 
-    if seconds < 3 or seconds > 15:
+    top = MAX_SECONDS.get(provider, DEFAULT_MAX_SECONDS)
+    if seconds < 3 or seconds > top:
         raise ApplicationError(
-            f"UnsupportedDuration: {seconds}s is outside 3-15s",
+            f"UnsupportedDuration: {seconds}s is outside 3-{top}s",
             type="UnsupportedDuration", non_retryable=True,
         )
+    if provider in PER_SECOND_CREDITS:
+        return seconds * PER_SECOND_CREDITS[provider][resolution]
     return max(1, round((seconds / 5) * BASE_CREDITS_PER_5S
                         * RESOLUTION_MULTIPLIER[resolution]))

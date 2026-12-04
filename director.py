@@ -23,15 +23,18 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-# What the customer may choose. Kling 4.0 Flash runs 3-20 s, so 30 s is
-# not offered until a provider that does 30 s is live and verified.
+# What the customer may choose. 30 s only when Wan is public: Kling 4.0
+# Flash runs 3-20 s and is priced to 15 s.
 VIDEO_LENGTHS = (5, 10, 15)
+WAN_LENGTHS = (5, 10, 15, 30)
 ASPECTS = ("16:9", "9:16", "1:1")
 CAPABILITIES = ("product", "cinema", "clone")
 
-# Provider and resolution per medium. Kling's floor is 720p and the Flash
-# model is 720p only (see workflows.PROVIDER_RESOLUTIONS). Images are
-# Cloudflare FLUX schnell at the one size it is priced for.
+# Provider and resolution per medium. Wan 3.0 first when it is public:
+# it is the cheapest 1080p we have and the only one that does 30 s.
+# Otherwise Kling 4.0 Flash, which is 720p only. Images are Cloudflare
+# FLUX schnell at the one size it is priced for.
+WAN_ROUTE = ("wan", "1080p")
 VIDEO_ROUTE = ("kling", "720p")
 IMAGE_ROUTE = ("cloudflare", "1024")
 
@@ -141,9 +144,9 @@ def detect_look(text: str) -> Look:
     return LOOKS["general"]
 
 
-def snap_length(seconds: int) -> int:
+def snap_length(seconds: int, lengths: tuple[int, ...] = VIDEO_LENGTHS) -> int:
     """Nearest offered length; ties go to the shorter (cheaper) one."""
-    return min(VIDEO_LENGTHS, key=lambda s: (abs(s - seconds), s))
+    return min(lengths, key=lambda s: (abs(s - seconds), s))
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,7 @@ class Plan:
     look: str
     client_summary: str
     direction: dict = field(default_factory=dict)
+    audio: bool = True
 
 
 def _clean_scene(prompt: str) -> str:
@@ -173,7 +177,9 @@ SILENT = "silent video: no music, no sound effects, no dialogue"
 
 def direct(prompt: str, *, media: str = "video", seconds: int = 5,
            aspect: str = "16:9", capability: str = "product",
-           audio: bool = True) -> Plan:
+           audio: bool = True,
+           providers: frozenset[str] = frozenset({"kling", "cloudflare"}),
+           ) -> Plan:
     """Plan one job. Raises ValueError on input the API should reject."""
     if media not in ("video", "image"):
         raise ValueError("media must be video or image")
@@ -201,10 +207,13 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         summary = f"One image with {look.summary}."
         return Plan("image", provider, resolution, 0, aspect,
                     model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
-                    {"lighting": look.lighting})
+                    {"lighting": look.lighting}, audio=False)
 
-    provider, resolution = VIDEO_ROUTE
-    secs = snap_length(int(seconds))
+    if "wan" in providers:
+        (provider, resolution), lengths = WAN_ROUTE, WAN_LENGTHS
+    else:
+        (provider, resolution), lengths = VIDEO_ROUTE, VIDEO_LENGTHS
+    secs = snap_length(int(seconds), lengths)
     camera = look.camera
     if capability == "cinema":
         camera = f"wide establishing frame, then {camera}; calm pacing"
@@ -226,8 +235,9 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
         f"Locks: {LOCKS}",
     ))
     shape = {"16:9": "wide", "9:16": "vertical", "1:1": "square"}[aspect]
-    summary = f"{secs}-second {shape} video with {look.summary}."
+    hd = " HD" if resolution == "1080p" else ""
+    summary = f"{secs}-second {shape}{hd} video with {look.summary}."
     return Plan("video", provider, resolution, secs, aspect,
                 model_prompt[:MAX_PROMPT_CHARS], look.name, summary,
                 {"camera": camera, "lighting": look.lighting,
-                 "audio": look.audio if audio else SILENT})
+                 "audio": look.audio if audio else SILENT}, audio=audio)

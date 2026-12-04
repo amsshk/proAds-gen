@@ -71,6 +71,7 @@ run "2. client suite     (tests/test_client.py)" python3 tests/test_client.py
 run "3. switch suite     (tests/test_switch.py)" python3 tests/test_switch.py
 run "3b. kling client    (tests/test_kling_client.py)" python3 tests/test_kling_client.py
 run "3c. director        (tests/test_director.py)" python3 tests/test_director.py
+run "3e. wan client      (tests/test_wan_client.py)" python3 tests/test_wan_client.py
 run "3d. API boundary    (tests/test_api.py)" python3 tests/test_api.py
 run "4. worker under Temporal (tests/test_worker.py)" timeout 480 python3 tests/test_worker.py
 

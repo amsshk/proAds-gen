@@ -340,8 +340,129 @@ class CloudflareClient:
         return None
 
 
+class WanClient:
+    """Alibaba Model Studio, Wan 3.0 (wan3.0-video), called directly.
+
+    One model for text-to-video and image-to-video, 480P/720P/1080P,
+    2-30 s, with a real audio on/off setting. Async: the POST returns a
+    task_id, then GET /api/v1/tasks/{task_id}.
+
+    No idempotency key and no lookup by our own id (the API reference
+    documents neither). So it is QUERY_ONLY, like MiniMax: once we hold a
+    task_id we can always ask about it, but if the POST's answer is lost
+    we cannot find out whether a task was created. The workflow escalates
+    that case instead of resubmitting, because a second POST would be a
+    second paid generation.
+
+    Region matters: the model, the endpoint and the key must all be in
+    the same region or every call fails with 401. Keys from the
+    international (Singapore) console go with WAN_BASE_URL set to the
+    Singapore host; the per-workspace host from the console
+    (https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com) is the one
+    Alibaba's own examples use.
+
+    Output URLs and task ids live 24 hours, so the workflow's store step
+    must copy the file to R2 well inside that.
+    """
+
+    BASE = os.environ.get("WAN_BASE_URL", "https://dashscope-intl.aliyuncs.com")
+    CREATE_PATH = "/api/v1/services/aigc/video-generation/video-synthesis"
+    # Creation errors that mean "nothing was created". Retrying them
+    # changes nothing; the workflow releases the hold.
+    FINAL_CODES = {"InvalidParameter", "InvalidApiKey", "AccessDenied",
+                   "DataInspectionFailed", "Arrearage", "ModelNotFound",
+                   "Throttling", "Throttling.RateQuota"}
+
+    def __init__(self) -> None:
+        self._token = os.environ["WAN_API_KEY"]
+        self._model = os.environ.get("WAN_MODEL", "wan3.0-video")
+
+    def _headers(self, async_task: bool = False) -> dict:
+        h = {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Type": "application/json",
+        }
+        if async_task:
+            h["X-DashScope-Async"] = "enable"
+        return h
+
+    def build_body(self, req: GenerateRequest) -> dict:
+        media = []
+        if req.image_url:
+            media.append({"type": "first_frame", "url": req.image_url})
+        return {
+            "model": self._model,
+            "input": {"prompt": req.prompt, **({"media": media} if media else {})},
+            "parameters": {
+                # Wan spells tiers in capitals; we use lowercase everywhere.
+                "resolution": req.resolution.upper(),
+                "ratio": req.aspect,
+                "duration": int(req.seconds),
+                "audio": bool(req.audio),
+                "watermark": False,
+                # The Director already wrote the prompt. Letting Wan
+                # rewrite it again would make results drift from the plan
+                # the customer was shown.
+                "prompt_extend": False,
+            },
+        }
+
+    def check_create(self, payload: dict, status: int) -> str:
+        task_id = (payload.get("output") or {}).get("task_id")
+        if status < 400 and task_id:
+            return task_id
+        code = str(payload.get("code") or "")
+        msg = payload.get("message", "")
+        # A 4xx with an error code is a refusal: no task exists.
+        if code in self.FINAL_CODES or 400 <= status < 500:
+            raise ProviderRejected(f"{status} {code}: {msg}")
+        # 5xx or a 2xx without a task id: we cannot tell. Uncertain.
+        raise RuntimeError(f"HTTP {status} code={code} {msg}")
+
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
+        # external_task_id is not accepted by Wan. It stays in our own
+        # provider_submissions row for the audit trail.
+        async with httpx.AsyncClient(timeout=SUBMIT_TIMEOUT) as c:
+            r = await c.post(f"{self.BASE}{self.CREATE_PATH}",
+                             json=self.build_body(req),
+                             headers=self._headers(async_task=True))
+        return self.check_create(_json(r), r.status_code)
+
+    @staticmethod
+    def to_status(payload: dict) -> TaskStatus:
+        out = payload.get("output") or {}
+        state = out.get("task_status")
+        if state == "SUCCEEDED":
+            url = out.get("video_url")
+            if not url:
+                raise ProviderRejected("succeeded with no video_url")
+            return TaskStatus(True, False, url)
+        if state in ("FAILED", "CANCELED"):
+            return TaskStatus(True, True,
+                              detail=f"{out.get('code')}: {out.get('message')}")
+        if state in ("PENDING", "RUNNING"):
+            return TaskStatus(False, False)
+        # UNKNOWN: the task id has expired (24 h) or is not ours. That says
+        # nothing about whether a video was made, so it is an error to
+        # surface, not a failure to refund on.
+        raise RuntimeError(f"task status {state!r}")
+
+    async def status(self, provider_job_id: str) -> TaskStatus:
+        async with httpx.AsyncClient(timeout=POLL_TIMEOUT) as c:
+            r = await c.get(f"{self.BASE}/api/v1/tasks/{provider_job_id}",
+                            headers=self._headers())
+        if r.status_code >= 400:
+            raise RuntimeError(f"HTTP {r.status_code} {r.text[:200]}")
+        return self.to_status(_json(r))
+
+    async def find_by_external_id(self, external_task_id: str) -> str | None:
+        """Wan has no external id. Always None, and that is NOT evidence
+        that nothing was created; the workflow escalates instead."""
+        return None
+
+
 _REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
-                 "cloudflare": CloudflareClient}
+                 "wan": WanClient, "cloudflare": CloudflareClient}
 
 
 def client_for(provider: str):

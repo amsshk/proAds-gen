@@ -76,6 +76,17 @@ check("audio off drops the chime", "chime" not in quiet.model_prompt)
 check("audio on keeps the look's sound", "chime" in direct("perfume bottle").model_prompt)
 check("audio changes the plan (so a new workflow id)", quiet != direct("perfume bottle"))
 
+print("director: wan route (only when wan is public)")
+WAN = frozenset({"wan", "kling", "cloudflare"})
+w = direct("perfume bottle", seconds=30, aspect="9:16", providers=WAN)
+check("wan public -> wan 1080p", (w.provider, w.resolution) == ("wan", "1080p"))
+check("wan keeps 30 s", w.seconds == 30)
+check("summary says HD", " HD " in w.client_summary)
+check("wan off -> kling, 30 s snaps to 15",
+      (direct("perfume bottle", seconds=30).provider, direct("perfume bottle", seconds=30).seconds) == ("kling", 15))
+check("images ignore wan", direct("x", media="image", providers=WAN).provider == "cloudflare")
+check("audio flag carried on the plan", direct("x", audio=False, providers=WAN).audio is False)
+
 print("director: rejects")
 raises("empty prompt", lambda: direct("   "))
 raises("bad media", lambda: direct("x", media="audio"))

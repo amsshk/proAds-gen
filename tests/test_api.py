@@ -37,13 +37,15 @@ _stub("temporalio.exceptions", WorkflowAlreadyStartedError=type("W2", (Exception
 class GenerateRequest:
     user_id: str; prompt: str; provider: str; seconds: int
     resolution: str; aspect: str; image_url: str | None = None
+    audio: bool = True
 
 _stub("models", GenerateRequest=GenerateRequest, GenerateResult=object)
 _stub("workflows",
       PROVIDER_CAPABILITY={"kling": 1, "minimax": 2, "seedance": 3,
-                           "cloudflare": 4},
+                           "wan": 2, "cloudflare": 4},
       PROVIDER_RESOLUTIONS={"kling": ("720p",), "minimax": ("720p", "1080p"),
                             "seedance": ("720p", "1080p"),
+                            "wan": ("480p", "720p", "1080p"),
                             "cloudflare": ("1024",)},
       quote_credits=lambda p, s, r: max(1, round(s / 5 * 45)))
 _stub("client", connect=None, get_status=None, start_generation=None)
@@ -90,7 +92,7 @@ rejects("rejects empty prompt", {**GOOD, "prompt": "   "})
 rejects("rejects missing prompt", {k: v for k, v in GOOD.items() if k != "prompt"})
 rejects("rejects huge prompt", {**GOOD, "prompt": "x" * 2001})
 rejects("rejects seconds below floor", {**GOOD, "seconds": 2})
-rejects("rejects seconds above ceiling", {**GOOD, "seconds": 21})
+rejects("rejects seconds above ceiling", {**GOOD, "seconds": 31})
 rejects("rejects non-numeric seconds", {**GOOD, "seconds": "five"})
 # The customer never picks the model. A body-supplied provider or
 # resolution is ignored like user_id -- it must not be able to route a job
@@ -121,6 +123,11 @@ check("strips prompt whitespace",
 a, _ = api.parse_generate(dict(GOOD), "u")
 b, _ = api.parse_generate(dict(GOOD), "u")
 check("same input -> identical request (double-click safe)", a == b)
+check("wan is NOT public by default", "wan" not in api.PUBLIC_PROVIDERS)
+check("30 s snaps to 15 while wan is off",
+      api.parse_generate({**GOOD, "seconds": 30}, "u")[0].seconds == 15)
+check("audio flag reaches the request",
+      api.parse_generate({**GOOD, "audio": False}, "u")[0].audio is False)
 
 print("api: workflow id handling")
 VALID = "gen-user-7-" + "a" * 32

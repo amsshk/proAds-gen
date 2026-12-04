@@ -76,6 +76,9 @@ jobs:
       - name: 3c. director (model choice and prompt format)
         run: python3 tests/test_director.py
 
+      - name: 3e. wan client (request and response handling)
+        run: python3 tests/test_wan_client.py
+
       - name: 3d. API boundary
         run: python3 tests/test_api.py
 

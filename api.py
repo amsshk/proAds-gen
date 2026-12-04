@@ -41,13 +41,18 @@ from workflows import (
 )
 
 MAX_BODY = 16 * 1024
-MIN_SECONDS, MAX_SECONDS = 3, 20
+MIN_SECONDS, MAX_SECONDS = 3, 30
 WORKFLOW_ID_RE = re.compile(r"^gen-[A-Za-z0-9_.:-]{1,128}-[0-9a-f]{32}$")
 
 # Models the public UI may select. A provider that has never produced a
 # video stays out of this set even though workflows.py knows how to call
 # it -- see docs/providers.md. Widen only after a verified live run.
 PUBLIC_PROVIDERS = {"kling", "cloudflare"}
+# Wan 3.0 is built and tested but stays off for customers until its
+# commercial licence is confirmed in writing (needs-ahmed, licence gap).
+# Turning it on is one setting, WAN_PUBLIC=1, and a restart.
+if os.environ.get("WAN_PUBLIC") == "1":
+    PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"wan"}
 
 # A typo here would silently reject every request, so it is checked at
 # import rather than discovered by a customer.
@@ -155,7 +160,8 @@ def parse_and_direct(payload: dict, user_id: str):
 
     try:
         plan = direct(prompt, media=media, seconds=seconds, aspect=aspect,
-                      capability=capability, audio=audio)
+                      capability=capability, audio=audio,
+                      providers=frozenset(PUBLIC_PROVIDERS))
     except ValueError as e:
         raise HttpError(400, str(e))
 
@@ -179,6 +185,7 @@ def parse_and_direct(payload: dict, user_id: str):
         resolution=resolution,
         aspect=aspect,
         image_url=image_url,
+        audio=plan.audio,
     )
     return req, token, plan
 
