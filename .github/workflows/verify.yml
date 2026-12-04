@@ -85,6 +85,9 @@ jobs:
       - name: 4. real worker run under Temporal
         run: python3 tests/test_worker.py
 
+      - name: 4b. Wan worker under Temporal
+        run: timeout 480 python3 tests/test_worker_wan.py
+
       - name: Prove zero spend
         if: always()
         run: |
