@@ -57,6 +57,8 @@ if os.environ.get("GROK_PUBLIC") == "1":
     PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"grok"}
 if os.environ.get("NANO_BANANA_PUBLIC") == "1":
     PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"nano_banana"}
+if os.environ.get("SEEDANCE_PUBLIC") == "1":
+    PUBLIC_PROVIDERS = PUBLIC_PROVIDERS | {"seedance"}
 
 # A typo here would silently reject every request, so it is checked at
 # import rather than discovered by a customer.

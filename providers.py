@@ -519,6 +519,58 @@ class GrokVideoClient:
         return None
 
 
+class SeedanceClient:
+    TASKS = "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks"
+    MODEL = "dreamina-seedance-2-5-260628"
+
+    def __init__(self) -> None:
+        key = os.environ.get("BYTEPLUS_API_KEY") or os.environ.get("ARK_API_KEY")
+        if not key:
+            raise ProviderRejected("BYTEPLUS_API_KEY or ARK_API_KEY is required")
+        self.headers = {"Authorization": f"Bearer {key}"}
+
+    async def submit(self, req: GenerateRequest, external_task_id: str) -> str:
+        contents = [{"type": "text", "text": req.prompt}]
+        if req.image_url:
+            contents.append({"type": "image_url", "image_url": {"url": req.image_url},
+                             "role": "first_frame"})
+        request = {
+            "model": self.MODEL,
+            "content": contents,
+            "resolution": req.resolution,
+            "ratio": req.aspect,
+            "duration": req.seconds,
+            "generate_audio": req.audio,
+        }
+        async with httpx.AsyncClient(timeout=SUBMIT_TIMEOUT) as client:
+            response = await client.post(self.TASKS, json=request, headers=self.headers)
+        if response.status_code in {400, 401, 403, 404, 422, 429}:
+            raise ProviderRejected(f"BytePlus rejected generation (HTTP {response.status_code})")
+        response.raise_for_status()
+        job_id = _json(response).get("id")
+        if not isinstance(job_id, str) or not job_id:
+            raise RuntimeError("BytePlus returned no generation task ID")
+        return job_id
+
+    async def status(self, provider_job_id: str) -> TaskStatus:
+        async with httpx.AsyncClient(timeout=POLL_TIMEOUT) as client:
+            response = await client.get(f"{self.TASKS}/{provider_job_id}", headers=self.headers)
+        response.raise_for_status()
+        payload = _json(response)
+        state = payload.get("status")
+        if state in {"queued", "running"}:
+            return TaskStatus(done=False, failed=False)
+        if state in {"failed", "cancelled", "canceled", "expired"}:
+            return TaskStatus(done=True, failed=True, detail=f"BytePlus reported {state}")
+        url = (payload.get("content") or {}).get("video_url")
+        if state != "succeeded" or not isinstance(url, str) or not url.startswith("https://"):
+            raise RuntimeError("BytePlus returned an unexpected task status or video result")
+        return TaskStatus(done=True, failed=False, output_url=url)
+
+    async def find_by_external_id(self, external_task_id: str) -> None:
+        return None
+
+
 IMAGE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
@@ -565,7 +617,8 @@ class NanoBananaClient:
 
 _REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
                  "wan": WanClient, "cloudflare": CloudflareClient,
-                 "grok": GrokVideoClient, "nano_banana": NanoBananaClient}
+                 "grok": GrokVideoClient, "nano_banana": NanoBananaClient,
+                 "seedance": SeedanceClient}
 
 
 def client_for(provider: str):

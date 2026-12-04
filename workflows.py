@@ -89,7 +89,7 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
 PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     "kling": ("720p",),
     "minimax": ("720p", "1080p"),
-    "seedance": ("720p", "1080p"),
+    "seedance": ("480p", "720p", "1080p"),
     "wan": ("480p", "720p", "1080p"),
     "grok": ("480p", "720p", "1080p"),
     # Images are sized in pixels, not tiers; "1024" is the label the UI
@@ -108,11 +108,14 @@ PER_SECOND_CREDITS: dict[str, dict[str, int]] = {
     # xAI 1.5 costs 8/14/25 cents per second. Round the 1.6x rate
     # up to whole credits. Image inputs add two credits per request.
     "grok": {"480p": 13, "720p": 23, "1080p": 40},
+    # BytePlus no-video-input examples at 16:9. Keep this estimate
+    # separate from the rate for video references, edits and extensions.
+    "seedance": {"480p": 17, "720p": 37, "1080p": 91},
 }
 
 # Longest clip each provider makes. Wan goes to 30 s; the rest stay on
 # the 3-15 s range quote_credits has always priced.
-MAX_SECONDS: dict[str, int] = {"wan": 30}
+MAX_SECONDS: dict[str, int] = {"wan": 30, "seedance": 30}
 DEFAULT_MAX_SECONDS = 15
 
 # 720p is the baseline, priced at 1.0.

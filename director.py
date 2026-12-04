@@ -44,6 +44,7 @@ HD_WORTHY = {"luxury", "fashion", "property"}
 VIDEO_ROUTE = ("kling", "720p")
 IMAGE_ROUTE = ("cloudflare", "1024")
 MANUAL_MODELS = {
+    "dreamina-seedance-2-5-260628": ("video", "seedance"),
     "grok-imagine-video-1.5": ("video", "grok"),
     "gemini-nano-banana-2.1": ("image", "nano_banana"),
 }
@@ -249,8 +250,9 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
 
     if quality not in QUALITIES:
         raise ValueError("quality must be preview, standard or hd")
-    if model == "grok-imagine-video-1.5":
-        provider, lengths = "grok", VIDEO_LENGTHS
+    if manual:
+        provider = manual[1]
+        lengths = WAN_LENGTHS if provider == "seedance" else VIDEO_LENGTHS
         resolution = QUALITIES[quality]
     elif "wan" in providers:
         provider, lengths = "wan", WAN_LENGTHS
