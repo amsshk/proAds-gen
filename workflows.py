@@ -78,6 +78,7 @@ PROVIDER_CAPABILITY: dict[str, ProviderCapability] = {
     # Cloudflare Workers AI returns the image in the POST response. No
     # task id, no external id, no history endpoint. See CloudflareClient.
     "cloudflare": ProviderCapability.NO_RECONCILE,
+    "nano_banana": ProviderCapability.NO_RECONCILE,
 }
 
 # What each provider actually offers. Kling's floor is 720p -- there is no
@@ -94,6 +95,7 @@ PROVIDER_RESOLUTIONS: dict[str, tuple[str, ...]] = {
     # Images are sized in pixels, not tiers; "1024" is the label the UI
     # shows and the only value quote_credits prices for this provider.
     "cloudflare": ("1024",),
+    "nano_banana": ("1024",),
 }
 
 # Wan is priced from its own cost, not the shared curve below. Alibaba
@@ -129,7 +131,7 @@ IMAGE_CREDITS = 2
 
 # Providers that generate stills. Used for pricing and for the duration
 # check: seconds is meaningless here and must not be billed for.
-IMAGE_PROVIDERS = frozenset({"cloudflare"})
+IMAGE_PROVIDER_CREDITS = {"cloudflare": IMAGE_CREDITS, "nano_banana": 7}
 
 MAX_PROBE_ATTEMPTS = 2       # only meaningful for REJECTS_DUPLICATE_ID
 # Measured 2026-12-03: a Kling task was findable by external id 0.8s
@@ -417,8 +419,8 @@ def quote_credits(provider: str, seconds: int, resolution: str, *, has_image: bo
     # Images have no duration. Running them through the video curve
     # would bill a customer 45 credits for a two-second FLUX call, and
     # rejecting them on the 3-15s check would make images unbuyable.
-    if provider in IMAGE_PROVIDERS:
-        return IMAGE_CREDITS
+    if provider in IMAGE_PROVIDER_CREDITS:
+        return IMAGE_PROVIDER_CREDITS[provider]
 
     top = MAX_SECONDS.get(provider, DEFAULT_MAX_SECONDS)
     if seconds < 3 or seconds > top:

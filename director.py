@@ -43,6 +43,10 @@ QUALITIES = {"preview": "480p", "standard": "720p", "hd": "1080p"}
 HD_WORTHY = {"luxury", "fashion", "property"}
 VIDEO_ROUTE = ("kling", "720p")
 IMAGE_ROUTE = ("cloudflare", "1024")
+MANUAL_MODELS = {
+    "grok-imagine-video-1.5": ("video", "grok"),
+    "gemini-nano-banana-2.1": ("image", "nano_banana"),
+}
 
 # Kling truncates past 2,500 characters. The customer's own words are
 # capped well below that so the Director's blocks always survive.
@@ -214,12 +218,21 @@ def direct(prompt: str, *, media: str = "video", seconds: int = 5,
 
     look = detect_look(scene)
 
-    if model is not None and (
-            model != "grok-imagine-video-1.5" or media != "video" or "grok" not in providers):
-        raise ValueError("selected model is unavailable")
+    manual = MANUAL_MODELS.get(model)
+    if model is not None:
+        if manual is None or manual[0] != media or manual[1] not in providers:
+            raise ValueError("selected model is unavailable")
 
     if media == "image":
         provider, resolution = IMAGE_ROUTE
+        if manual:
+            provider = manual[1]
+        if provider == "nano_banana" and has_reference_image:
+            return Plan(
+                "image", provider, resolution, 0, aspect,
+                f"Edit the supplied image. {scene}. Preserve details the user did not ask to change.",
+                look.name, "One edited image.", audio=False,
+            )
         model_prompt = (
             f"{scene}. "
             f"Composition: subject centred, {aspect} frame, medium close-up. "

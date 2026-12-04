@@ -4,6 +4,8 @@ Every submit passes external_task_id = idem_key. Kling is documented to
 require uniqueness per account; whether a duplicate is rejected or silently
 creates a second task is the open question blocker 1 answers.
 """
+import base64
+import binascii
 import os
 from dataclasses import dataclass
 
@@ -517,9 +519,53 @@ class GrokVideoClient:
         return None
 
 
+IMAGE_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+
+
+class NanoBananaClient:
+    MODEL = "gemini-nano-banana-2.1"
+    ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+    def __init__(self) -> None:
+        key = os.environ.get("GEMINI_API_KEY")
+        if not key:
+            raise ProviderRejected("GEMINI_API_KEY is required")
+        self.headers = {"x-goog-api-key": key, "Api-Revision": "2026-05-20"}
+
+    async def render(self, req: GenerateRequest, image: tuple[str, bytes] | None) -> tuple[str, bytes]:
+        inputs = [{"type": "text", "text": req.prompt}]
+        if image:
+            mime, data = image
+            inputs.append({"type": "image", "mime_type": mime,
+                           "data": base64.b64encode(data).decode("ascii")})
+        body = {
+            "model": self.MODEL,
+            "input": inputs,
+            "store": False,
+            "response_format": {"type": "image", "aspect_ratio": req.aspect, "image_size": "1K"},
+        }
+        async with httpx.AsyncClient(timeout=90) as client:
+            response = await client.post(self.ENDPOINT, json=body, headers=self.headers)
+        if response.status_code in {400, 401, 403, 404, 422, 429}:
+            raise ProviderRejected(f"Google rejected image generation (HTTP {response.status_code})")
+        response.raise_for_status()
+        payload = _json(response)
+        for step in reversed(payload.get("steps") or []):
+            if step.get("type") != "model_output":
+                continue
+            for part in reversed(step.get("content") or []):
+                mime = part.get("mime_type")
+                if part.get("type") == "image" and mime in IMAGE_EXTENSIONS and part.get("data"):
+                    try:
+                        return mime, base64.b64decode(part["data"], validate=True)
+                    except (binascii.Error, TypeError) as exc:
+                        raise RuntimeError("Google returned invalid image bytes") from exc
+        raise RuntimeError("Google returned no final image")
+
+
 _REAL_CLIENTS = {"kling": KlingClient, "minimax": MiniMaxClient,
                  "wan": WanClient, "cloudflare": CloudflareClient,
-                 "grok": GrokVideoClient}
+                 "grok": GrokVideoClient, "nano_banana": NanoBananaClient}
 
 
 def client_for(provider: str):

@@ -10,12 +10,14 @@ Two rules, without exception:
 """
 import asyncio
 import os
+import re
 from dataclasses import dataclass
 
 import asyncpg
 import boto3
 import httpx
 from botocore.config import Config
+from botocore.exceptions import ClientError
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -24,6 +26,8 @@ import runtime
 from models import GenerateRequest
 from providers import (
     DuplicateExternalId,
+    IMAGE_EXTENSIONS,
+    NanoBananaClient,
     ProviderRejected,
     client_for,
 )
@@ -271,9 +275,12 @@ async def submit_generation(
     req: GenerateRequest, idem_key: str, submission_id: int
 ) -> SubmitOutcome:
     """NEVER retried by Temporal. maximum_attempts=1."""
-    client = client_for(req.provider)
     try:
-        provider_job_id = await client.submit(req, idem_key)
+        client = client_for(req.provider)
+        if isinstance(client, NanoBananaClient):
+            provider_job_id = await _render_nano_banana(client, req, idem_key)
+        else:
+            provider_job_id = await client.submit(req, idem_key)
     except DuplicateExternalId as e:
         p = await db.pool()
         async with p.acquire() as conn:
@@ -381,6 +388,8 @@ async def escalate_unknown(
 
 @activity.defn
 async def poll_provider(provider: str, provider_job_id: str) -> str:
+    if provider == "nano_banana" and provider_job_id.startswith("nano-image:"):
+        return provider_job_id
     client = client_for(provider)
     while True:
         activity.heartbeat(provider_job_id)
@@ -399,6 +408,48 @@ async def poll_provider(provider: str, provider_job_id: str) -> str:
         if st.done:
             return st.output_url
         await asyncio.sleep(5)
+
+
+async def _render_nano_banana(
+    client: NanoBananaClient, req: GenerateRequest, idem_key: str
+) -> str:
+    bucket = os.environ.get("R2_BUCKET")
+    public = os.environ.get("R2_PUBLIC_BASE", "").rstrip("/")
+    if not bucket or not public:
+        raise ProviderRejected("Image storage is unavailable")
+
+    s3 = _r2()
+    reference = None
+    if req.image_url:
+        prefix = f"{public}/{req.user_id}/"
+        name = req.image_url.removeprefix(prefix)
+        if not req.image_url.startswith(prefix) or not re.fullmatch(
+                r"[A-Za-z0-9_-]{1,200}\.(?:png|jpe?g|webp)", name, re.I):
+            raise ProviderRejected("Choose an image from your proGen library")
+
+        def read_reference():
+            try:
+                result = s3.get_object(Bucket=bucket, Key=f"{req.user_id}/{name}")
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
+                    raise ProviderRejected("That reference image does not exist") from exc
+                raise
+            with result["Body"] as body:
+                mime = result.get("ContentType")
+                size = result["ContentLength"]
+                if mime not in IMAGE_EXTENSIONS or not 0 < size <= 8 * 1024 * 1024:
+                    raise ProviderRejected("Choose a PNG, JPEG or WebP up to 8 MB")
+                return mime, body.read()
+
+        reference = await asyncio.to_thread(read_reference)
+
+    mime, data = await client.render(req, reference)
+    ext = IMAGE_EXTENSIONS[mime]
+    key = f"{req.user_id}/{idem_key}.{ext}"
+    # Save the image before returning to Temporal, so large images never
+    # enter workflow history. A storage failure must never resubmit Google.
+    await asyncio.to_thread(s3.put_object, Bucket=bucket, Key=key, Body=data, ContentType=mime)
+    return f"nano-image:{ext}:{idem_key}"
 
 
 def _r2():
@@ -435,6 +486,13 @@ async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
         raise ApplicationError(
             "R2_BUCKET and R2_PUBLIC_BASE are required", non_retryable=True
         )
+    if source_url.startswith("nano-image:"):
+        _, ext, job = source_url.split(":", 2)
+        if job != idem_key or ext not in IMAGE_EXTENSIONS.values():
+            raise ApplicationError("Invalid stored image reference", non_retryable=True)
+        key = f"{user_id}/{idem_key}.{ext}"
+        await asyncio.to_thread(_r2().head_object, Bucket=bucket, Key=key)
+        return f"{public.rstrip('/')}/{key}"
     key = f"{user_id}/{idem_key}.mp4"
     loop = asyncio.get_running_loop()
     r2 = _r2()
