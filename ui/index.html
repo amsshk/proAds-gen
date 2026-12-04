@@ -271,7 +271,7 @@ footer{border-top:1px solid var(--line);margin-top:90px;padding:22px 0 50px;
     <section class="hero">
       <div>
         <h1 class="serif">The ad you imagine,<br><em>in one line.</em></h1>
-        <p>Kling 4.0 Flash · 720p · 3–20 seconds</p>
+        <p>Describe it. We pick the model, the camera and the light.</p>
       </div>
       <div class="hero-media">
         <video id="heroVid" autoplay loop muted playsinline class="frameless"></video>
@@ -292,7 +292,9 @@ footer{border-top:1px solid var(--line);margin-top:90px;padding:22px 0 50px;
 
     <div class="meta">
       <div class="controls">
-        <label>Length <input type="number" id="seconds" min="3" max="20" value="5"></label>
+        <label>Length
+          <select id="seconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option></select>
+        </label>
         <label>Aspect
           <select id="aspect"><option>16:9</option><option>9:16</option><option>1:1</option></select>
         </label>
@@ -456,11 +458,11 @@ const $ = id => document.getElementById(id);
 const secondsEl = $("seconds"), quoteEl = $("quote"), errEl = $("err");
 function refresh(){
   const s = +secondsEl.value;
-  if (!(s >= 3 && s <= 20)){ quoteEl.textContent = "3–20 seconds"; return; }
+  if (![5, 10, 15].includes(s)){ quoteEl.textContent = "5, 10 or 15 seconds"; return; }
   const q = quote(s);
   quoteEl.textContent = q + " credits · " + Math.round(q*1.2) + " held";
 }
-secondsEl.addEventListener("input", refresh); refresh();
+secondsEl.addEventListener("change", refresh); refresh();
 
 let capability = "product";
 document.querySelectorAll(".cap").forEach(b => b.onclick = () => {
@@ -507,7 +509,7 @@ $("form").addEventListener("submit", async e => {
   const prompt = $("prompt").value.trim();
   const seconds = +secondsEl.value;
   if (!prompt){ errEl.textContent = "Describe the shot first."; return; }
-  if (!(seconds >= 3 && seconds <= 20)){ errEl.textContent = "3 to 20 seconds."; return; }
+  if (![5, 10, 15].includes(seconds)){ errEl.textContent = "Pick 5, 10 or 15 seconds."; return; }
 
   const go = $("go");
   go.disabled = true; go.textContent = "Working";
@@ -518,11 +520,12 @@ $("form").addEventListener("submit", async e => {
 
   let id;
   try {
-    ({workflow_id:id} = await api("/api/generate", {
+    let summary;
+    ({workflow_id:id, summary} = await api("/api/generate", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({
         request_token: tok.value, prompt, capability,
-        provider:"kling", seconds, resolution:"720p",
+        media:"video", seconds,
         aspect: $("aspect").value, image_url:null,
       }),
     }));
@@ -530,6 +533,8 @@ $("form").addEventListener("submit", async e => {
     errEl.textContent = "Could not start: " + x.message;
     go.disabled = false; go.textContent = "Generate"; return;
   }
+
+  if (summary){ $("note").textContent = summary; $("note").classList.add("show"); }
 
   clearInterval(timer);
   timer = setInterval(async () => {
@@ -555,7 +560,7 @@ $("form").addEventListener("submit", async e => {
         const r = await api("/api/result/" + id);
         $("outVid").src = r.asset_url;
         $("outDl").href = r.asset_url;
-        $("outMeta").textContent = r.credits_charged + " credits · " + r.provider_job_id;
+        $("outMeta").textContent = r.credits_charged + " credits";
         $("out").classList.add("show");
         library.unshift({url:r.asset_url, prompt});
         renderLibrary();
@@ -601,12 +606,12 @@ document.querySelectorAll(".sw").forEach(s =>
 /* ---------------- capability detail ----------------
    Three worked examples per capability: a real business, the plain
    sentence someone would actually type, and the clip it produced.
-   Specs here are only what the provider genuinely reports -- duration,
-   aspect, model. No lens or sensor data: Kling does not return it and
+   Specs here are only what the provider genuinely reports -- duration
+   and aspect. The model is the Director's choice and is not shown. No lens or sensor data: Kling does not return it and
    inventing it on a product page is a claim we cannot stand behind. */
 const CAPS = {
   "product": {
-    title:"Product ads", model:"Kling 4.0 Flash", aspect:"16:9", secs:5,
+    title:"Product ads", aspect:"16:9", secs:5,
     sub:"Your product, lit and moving, from one line of text.",
     examples:[
       {cat:"Fine fragrance", t:"Evening parfum launch",
@@ -617,7 +622,7 @@ const CAPS = {
        p:"Skincare jar on black, water droplets beading, slow push-in"},
     ]},
   "cinema": {
-    title:"Cinema spots", model:"Kling 4.0", aspect:"16:9", secs:10,
+    title:"Cinema spots", aspect:"16:9", secs:10,
     sub:"Wider frames and slower moves, for a brand film rather than an ad.",
     examples:[
       {cat:"Spirits", t:"Amber backlight anthem",
@@ -628,7 +633,7 @@ const CAPS = {
        p:"Leather handbag on a turntable against black, warm rim light"},
     ]},
   "clone": {
-    title:"Motion clone", model:"Kling 4.0", aspect:"16:9", secs:5,
+    title:"Motion clone", aspect:"16:9", secs:5,
     sub:"Take the camera move from a clip you like and apply it to your product.",
     examples:[
       {cat:"Footwear", t:"Low tracking pass",
@@ -652,7 +657,7 @@ function openCapability(key){
   $("detMedia").innerHTML = media();
   $("detTitle").textContent = c.title;
   $("detSub").textContent = c.sub;
-  $("detMeta").textContent = `${c.model} · 720p · ${c.aspect} · ${c.secs}s`;
+  $("detMeta").textContent = `${c.aspect} · ${c.secs}s`;
   $("exGrid").innerHTML = c.examples.map((e,i) => `
     <div class="ex">
       ${media()}
@@ -705,40 +710,32 @@ document.querySelectorAll(".feat").forEach(c => {
    clip: fill with a black-background mp4 when delivered.
    Until then each card renders its poster colour block. */
 const SHOWCASE = [
-  {m:"Kling 4.0 Flash", p:"Perfume bottle turning slowly on black stone, rim light, drifting smoke", v:"95.2K", l:"5.9K", r:"9/16", clip:DEMO},
-  {m:"Kling 4.0",       p:"Swiss watch rotating, single hard key light, deep shadow", v:"204K", l:"7K", r:"9/16", clip:DEMO},
-  {m:"Kling 4.0 Flash", p:"Skincare jar, water droplets beading, slow push-in", v:"453.6K", l:"39.2K", r:"1/1", clip:DEMO},
-  {m:"MiniMax",         p:"Running shoe suspended mid-air, dust catching the light", v:"887K", l:"79.9K", r:"9/16", clip:DEMO},
-  {m:"Seedance",        p:"Leather handbag on a turntable, warm rim light", v:"176.3K", l:"10.4K", r:"4/5", clip:DEMO},
-  {m:"Kling 4.0",       p:"Phone, screen off, light sweeping across the glass", v:"61.4K", l:"3.2K", r:"9/16", clip:DEMO},
-  {m:"Kling 4.0 Flash", p:"Coffee pouring into a glass cup, steam rising, black backdrop", v:"338K", l:"22.1K", r:"1/1", clip:DEMO},
-  {m:"MiniMax",         p:"Sunglasses rotating, reflection travelling across the lens", v:"128K", l:"8.8K", r:"4/5", clip:DEMO},
-  {m:"Kling 4.0",       p:"Whisky bottle, amber light raking through from behind", v:"512K", l:"44.6K", r:"9/16", clip:DEMO},
-  {m:"Seedance",        p:"Cosmetic tube standing on black water, ripples spreading", v:"74.9K", l:"4.1K", r:"9/16", clip:DEMO},
-  {m:"Kling 4.0 Flash", p:"Headphones floating, slow orbit, single overhead light", v:"266K", l:"18.3K", r:"1/1", clip:DEMO},
-  {m:"Kling 4.0",       p:"Ring on black velvet, camera drifting, light catching the stone", v:"193K", l:"12.7K", r:"4/5", clip:DEMO},
+  {p:"Perfume bottle turning slowly on black stone, rim light, drifting smoke", r:"9/16", clip:DEMO},
+  {p:"Swiss watch rotating, single hard key light, deep shadow", r:"9/16", clip:DEMO},
+  {p:"Skincare jar, water droplets beading, slow push-in", r:"1/1", clip:DEMO},
+  {p:"Running shoe suspended mid-air, dust catching the light", r:"9/16", clip:DEMO},
+  {p:"Leather handbag on a turntable, warm rim light", r:"4/5", clip:DEMO},
+  {p:"Phone, screen off, light sweeping across the glass", r:"9/16", clip:DEMO},
+  {p:"Coffee pouring into a glass cup, steam rising, black backdrop", r:"1/1", clip:DEMO},
+  {p:"Sunglasses rotating, reflection travelling across the lens", r:"4/5", clip:DEMO},
+  {p:"Whisky bottle, amber light raking through from behind", r:"9/16", clip:DEMO},
+  {p:"Cosmetic tube standing on black water, ripples spreading", r:"9/16", clip:DEMO},
+  {p:"Headphones floating, slow orbit, single overhead light", r:"1/1", clip:DEMO},
+  {p:"Ring on black velvet, camera drifting, light catching the stone", r:"4/5", clip:DEMO},
 ];
 
-const MODELS = ["All", "Kling 4.0 Flash", "Kling 4.0", "MiniMax", "Seedance"];
-let filter = "All";
-
-function drawFilters(){
-  $("filters").innerHTML = MODELS.map(m =>
-    `<button data-m="${m}" class="${m===filter?"on":""}">${m}</button>`).join("");
-  document.querySelectorAll("#filters button").forEach(b => b.onclick = () => {
-    filter = b.dataset.m; drawFilters(); drawShowcase();
-  });
-}
+/* No model filter: customers never choose a model, the Director does. */
+function drawFilters(){ $("filters").style.display = "none"; }
 
 function drawShowcase(){
-  const rows = SHOWCASE.filter(x => filter === "All" || x.m === filter);
+  const rows = SHOWCASE;
   $("masonry").innerHTML = rows.map((x,i) => `
     <div class="card" data-i="${i}">
       ${x.clip
         ? `<video src="${x.clip}" class="frameless" muted loop playsinline preload="metadata"></video>`
         : `<div class="ph" style="aspect-ratio:${x.r}"></div>`}
       <div class="cap">${x.p}</div>
-      <div class="foot"><span>${x.v} views</span><span class="badge">${x.m}</span></div>
+
     </div>`).join("");
 
   document.querySelectorAll(".card").forEach(c => {

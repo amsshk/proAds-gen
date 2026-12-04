@@ -32,6 +32,7 @@ from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
 from client import connect, get_status, start_generation
+from director import direct
 from models import GenerateRequest
 from workflows import (
     PROVIDER_CAPABILITY,
@@ -100,6 +101,11 @@ async def read_body(receive: Callable[[], Awaitable[dict]]) -> bytes:
 
 
 def parse_generate(payload: dict, user_id: str) -> tuple[GenerateRequest, str]:
+    req, token, _ = parse_and_direct(payload, user_id)
+    return req, token
+
+
+def parse_and_direct(payload: dict, user_id: str):
     if not isinstance(payload, dict):
         raise HttpError(400, "body must be an object")
 
@@ -114,20 +120,22 @@ def parse_generate(payload: dict, user_id: str) -> tuple[GenerateRequest, str]:
     if len(prompt) > 2000:
         raise HttpError(400, "prompt too long")
 
-    provider = payload.get("provider", "kling")
-    if provider not in PUBLIC_PROVIDERS:
-        raise HttpError(400, "unknown model")
+    # The customer chooses only WHAT (prompt), HOW LONG and WHAT SHAPE.
+    # Provider, model and resolution are the Director's decision; any
+    # "provider" or "resolution" in the body is ignored, the same way
+    # user_id is. See director.py for why the plan must be deterministic.
+    media = payload.get("media", "video")
+    if media not in ("video", "image"):
+        raise HttpError(400, "media must be video or image")
 
-    try:
-        seconds = int(payload.get("seconds", 5))
-    except (TypeError, ValueError):
-        raise HttpError(400, "seconds must be a number")
-    if not MIN_SECONDS <= seconds <= MAX_SECONDS:
-        raise HttpError(400, f"seconds must be {MIN_SECONDS}-{MAX_SECONDS}")
-
-    resolution = payload.get("resolution", "720p")
-    if resolution not in PROVIDER_RESOLUTIONS.get(provider, ()):
-        raise HttpError(400, "unsupported resolution for this model")
+    seconds = 0
+    if media == "video":
+        try:
+            seconds = int(payload.get("seconds", 5))
+        except (TypeError, ValueError):
+            raise HttpError(400, "seconds must be a number")
+        if not MIN_SECONDS <= seconds <= MAX_SECONDS:
+            raise HttpError(400, f"seconds must be {MIN_SECONDS}-{MAX_SECONDS}")
 
     aspect = payload.get("aspect", "16:9")
     if aspect not in {"16:9", "9:16", "1:1"}:
@@ -136,6 +144,28 @@ def parse_generate(payload: dict, user_id: str) -> tuple[GenerateRequest, str]:
     image_url = payload.get("image_url")
     if image_url is not None and not isinstance(image_url, str):
         raise HttpError(400, "image_url must be a string")
+
+    capability = payload.get("capability", "product")
+    if not isinstance(capability, str):
+        capability = "product"
+
+    try:
+        plan = direct(prompt, media=media, seconds=seconds, aspect=aspect,
+                      capability=capability)
+    except ValueError as e:
+        raise HttpError(400, str(e))
+
+    # Belt and braces: the Director may only route to public providers at
+    # a resolution they offer. A mismatch is a bug here, not a customer
+    # error, so it fails loudly rather than quoting something unmakeable.
+    if plan.provider not in PUBLIC_PROVIDERS:
+        raise HttpError(500, "director chose a non-public model")
+    if plan.resolution not in PROVIDER_RESOLUTIONS.get(plan.provider, ()):
+        raise HttpError(500, "director chose an unsupported resolution")
+
+    provider, resolution = plan.provider, plan.resolution
+    seconds = plan.seconds or seconds
+    prompt = plan.model_prompt
 
     req = GenerateRequest(
         user_id=user_id,          # session, not body
@@ -146,7 +176,7 @@ def parse_generate(payload: dict, user_id: str) -> tuple[GenerateRequest, str]:
         aspect=aspect,
         image_url=image_url,
     )
-    return req, token
+    return req, token, plan
 
 
 def check_workflow_id(wid: str) -> str:
@@ -182,11 +212,13 @@ async def route_generate(client: Client, scope: dict, body: bytes) -> tuple[int,
     except json.JSONDecodeError:
         raise HttpError(400, "invalid json")
 
-    req, token = parse_generate(payload, user_id)
+    req, token, plan = parse_and_direct(payload, user_id)
     workflow_id = await start_generation(client, req, token)
+    # No model or provider name goes back to the customer.
     return 200, {
         "workflow_id": workflow_id,
         "credits_quoted": quote_credits(req.provider, req.seconds, req.resolution),
+        "summary": plan.client_summary,
     }
 
 

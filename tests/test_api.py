@@ -73,7 +73,9 @@ GOOD = {"request_token": "a" * 32, "prompt": "a bottle on black",
 
 print("api: request parsing")
 req, tok = api.parse_generate(dict(GOOD), "user-7")
-check("accepts a valid body", req.prompt == "a bottle on black")
+check("accepts a valid body", req.prompt.startswith("Scene: A bottle on black."))
+check("director writes the camera block", "\nCamera: " in req.prompt)
+check("director writes the locks block", "\nLocks: " in req.prompt)
 check("token passed through unchanged", tok == "a" * 32)
 
 # the one that matters
@@ -90,22 +92,32 @@ rejects("rejects huge prompt", {**GOOD, "prompt": "x" * 2001})
 rejects("rejects seconds below floor", {**GOOD, "seconds": 2})
 rejects("rejects seconds above ceiling", {**GOOD, "seconds": 21})
 rejects("rejects non-numeric seconds", {**GOOD, "seconds": "five"})
-rejects("rejects unknown provider", {**GOOD, "provider": "sora"})
-rejects("rejects unverified minimax", {**GOOD, "provider": "minimax"})
-rejects("rejects unverified seedance", {**GOOD, "provider": "seedance"})
-check("accepts cloudflare images",
-      api.parse_generate({**GOOD, "provider":"cloudflare", "resolution":"1024"},
-                         "u")[0].provider == "cloudflare")
-rejects("rejects 720p on cloudflare", {**GOOD, "provider":"cloudflare"})
-rejects("rejects 1080p on kling", {**GOOD, "resolution": "1080p"})
+# The customer never picks the model. A body-supplied provider or
+# resolution is ignored like user_id -- it must not be able to route a job
+# to an unverified provider or an unpriced tier.
+for prov in ("sora", "minimax", "seedance", "cloudflare"):
+    r, _ = api.parse_generate({**GOOD, "provider": prov}, "u")
+    check(f"body provider {prov!r} is IGNORED", r.provider == "kling")
+r, _ = api.parse_generate({**GOOD, "resolution": "1080p"}, "u")
+check("body resolution is IGNORED", r.resolution == "720p")
+img, _ = api.parse_generate({**GOOD, "media": "image"}, "u")
+check("image goes to cloudflare at 1024",
+      (img.provider, img.resolution) == ("cloudflare", "1024"))
+check("image carries no duration", img.seconds == 0)
+rejects("rejects unknown media", {**GOOD, "media": "audio"})
 rejects("rejects bad aspect", {**GOOD, "aspect": "21:9"})
 rejects("rejects non-string image_url", {**GOOD, "image_url": 5})
 rejects("rejects non-dict body", ["not", "a", "dict"])
 
-check("accepts 3 seconds", api.parse_generate({**GOOD, "seconds": 3}, "u")[0].seconds == 3)
-check("accepts 20 seconds", api.parse_generate({**GOOD, "seconds": 20}, "u")[0].seconds == 20)
+# Lengths snap to what is offered (5/10/15), so 16-20 s can no longer
+# reach quote_credits, which only prices 3-15 s.
+check("3 seconds snaps to 5", api.parse_generate({**GOOD, "seconds": 3}, "u")[0].seconds == 5)
+check("20 seconds snaps to 15", api.parse_generate({**GOOD, "seconds": 20}, "u")[0].seconds == 15)
 check("strips prompt whitespace",
-      api.parse_generate({**GOOD, "prompt": "  hi  "}, "u")[0].prompt == "hi")
+      api.parse_generate({**GOOD, "prompt": "  hi  "}, "u")[0].prompt.startswith("Scene: Hi."))
+a, _ = api.parse_generate(dict(GOOD), "u")
+b, _ = api.parse_generate(dict(GOOD), "u")
+check("same input -> identical request (double-click safe)", a == b)
 
 print("api: workflow id handling")
 VALID = "gen-user-7-" + "a" * 32
