@@ -9,7 +9,10 @@ Two rules, without exception:
      reconcile from.
 """
 import asyncio
+import base64
+import binascii
 import os
+import tempfile
 from dataclasses import dataclass
 
 import asyncpg
@@ -274,6 +277,17 @@ async def submit_generation(
     client = client_for(req.provider)
     try:
         provider_job_id = await client.submit(req, idem_key)
+        if req.provider == "cloudflare" and provider_job_id.startswith("cf:"):
+            # Keep the image bytes out of the indexed provider id and
+            # Temporal activity history. The storage key is deterministic.
+            try:
+                image_url = await store_output(req.user_id, idem_key, provider_job_id)
+            except Exception as exc:
+                raise ApplicationError(
+                    "Cloudflare generated an image but storage failed",
+                    type="SubmissionUncertain",
+                ) from exc
+            provider_job_id = "cf-stored:" + image_url
     except DuplicateExternalId as e:
         p = await db.pool()
         async with p.acquire() as conn:
@@ -381,6 +395,8 @@ async def escalate_unknown(
 
 @activity.defn
 async def poll_provider(provider: str, provider_job_id: str) -> str:
+    if provider == "cloudflare" and provider_job_id.startswith(("cf-stored:", "cf:")):
+        return provider_job_id
     client = client_for(provider)
     while True:
         activity.heartbeat(provider_job_id)
@@ -428,6 +444,11 @@ def _r2():
 @activity.defn
 async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
     """Stream the provider's output into R2. Key is deterministic."""
+    if source_url.startswith("cf-stored:"):
+        return source_url.removeprefix("cf-stored:")
+    if source_url.startswith("cf:"):
+        return await store_cloudflare_image(user_id, idem_key, source_url.removeprefix("cf:"))
+
     fake = runtime.is_fake()
     bucket = os.environ.get("R2_BUCKET") or ("fake-bucket" if fake else None)
     public = os.environ.get("R2_PUBLIC_BASE") or ("file:///tmp/fake-r2" if fake else None)
@@ -476,6 +497,37 @@ async def store_output(user_id: str, idem_key: str, source_url: str) -> str:
         ),
     )
     os.unlink(tmp)
+    return f"{public.rstrip('/')}/{key}"
+
+
+async def store_cloudflare_image(user_id: str, idem_key: str, encoded: str) -> str:
+    try:
+        image = base64.b64decode(encoded, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError("invalid Cloudflare image encoding") from exc
+    if image.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension, content_type = "png", "image/png"
+    elif image.startswith(b"\xff\xd8\xff"):
+        extension, content_type = "jpg", "image/jpeg"
+    elif image.startswith(b"RIFF") and image[8:12] == b"WEBP":
+        extension, content_type = "webp", "image/webp"
+    else:
+        raise ValueError("unsupported Cloudflare image format")
+
+    fake = runtime.is_fake()
+    bucket = os.environ.get("R2_BUCKET") or ("fake-bucket" if fake else None)
+    public = os.environ.get("R2_PUBLIC_BASE") or ("file:///tmp/fake-r2" if fake else None)
+    if not bucket or not public:
+        raise ValueError("R2_BUCKET and R2_PUBLIC_BASE are required")
+    key = f"{user_id}/{idem_key}.{extension}"
+    storage = _r2()
+    with tempfile.NamedTemporaryFile() as tmp:
+        tmp.write(image)
+        tmp.flush()
+        await asyncio.to_thread(
+            storage.upload_file, tmp.name, bucket, key,
+            ExtraArgs={"ContentType": content_type},
+        )
     return f"{public.rstrip('/')}/{key}"
 
 

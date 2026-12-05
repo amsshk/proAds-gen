@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from temporalio.client import Client
@@ -39,6 +40,8 @@ from workflows import (
     PROVIDER_RESOLUTIONS,
     quote_credits,
 )
+
+STUDIO_PAGE = Path(__file__).with_name("ui") / "index.html"
 
 MAX_BODY = 16 * 1024
 MIN_SECONDS, MAX_SECONDS = 3, 30
@@ -365,6 +368,15 @@ async def app(scope: dict, receive, send) -> None:
     if scope["type"] != "http":
         return
     path, method = scope["path"], scope["method"]
+
+    if path == "/" and method == "GET":
+        page = STUDIO_PAGE.read_bytes()
+        await send({"type": "http.response.start", "status": 200,
+                    "headers": [(b"content-type", b"text/html; charset=utf-8"),
+                                (b"cache-control", b"no-cache"),
+                                (b"x-content-type-options", b"nosniff")]})
+        await send({"type": "http.response.body", "body": page})
+        return
 
     # Preflight. Answered only when a dev origin is configured.
     if method == "OPTIONS":
