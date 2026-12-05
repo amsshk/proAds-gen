@@ -72,6 +72,7 @@ def derive_workflow_id(req: GenerateRequest, request_token: str) -> str:
             "seconds": req.seconds,
             "resolution": req.resolution,
             "aspect": req.aspect,
+            "audio": req.audio,
             "image_url": req.image_url,
         },
         sort_keys=True,

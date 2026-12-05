@@ -34,9 +34,24 @@ quoting one and letting the provider reject it after the hold is taken.
 720p is the baseline at 45 credits per 5s. Revisit the multipliers once
 blocker 1 confirms the real per-second rates.
 
+## The Director
+
+Customers never pick a model, provider or resolution. They send a prompt,
+a length (5, 10 or 15 s) and a shape; `director.py` picks the provider and
+resolution and writes the model prompt in the block format of the
+provider's own guide (scene, camera, lighting, physics, audio, locks).
+Anything the body says about `provider` or `resolution` is ignored, like
+`user_id`.
+
+The Director is pure and deterministic. Its output is part of the body
+that `derive_workflow_id` hashes, so any variation for the same input
+would turn a double click into two billable generations. An LLM rewrite
+step, if added, must key the workflow on the customer's raw input.
+
 ## Layout
 
     schema.sql      ledger + authorization gate (apply first)
+    director.py     customer request -> provider, resolution, model prompt
     workflows.py    GenerateVideoWorkflow — the only place money logic lives
     activities.py   side effects; every one is idempotent
     providers.py    Kling and MiniMax clients
