@@ -248,6 +248,8 @@ def quote_for(payload: dict) -> dict:
     """
     # Nothing is started, so no token is needed; the price does not
     # depend on the words, so an empty box still gets a price.
+    if not isinstance(payload, dict):
+        raise HttpError(400, "body must be an object")
     payload = {**payload, "request_token": "quote-only-starts-nothing",
                "prompt": payload.get("prompt") or "your product"}
     req, _, plan = parse_and_direct(payload, "quote")
