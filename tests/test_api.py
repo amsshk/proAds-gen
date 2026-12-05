@@ -125,6 +125,12 @@ b, _ = api.parse_generate(dict(GOOD), "u")
 check("same input -> identical request (double-click safe)", a == b)
 rejects("rejects unknown quality", {**GOOD, "quality": "ultra"})
 rejects("hd refused while only kling is public", {**GOOD, "quality": "hd"})
+for malformed in (None, [], ["prompt"], "text", 42, True):
+    try:
+        api.quote_for(malformed)
+        check(f"quote rejects {type(malformed).__name__}", False)
+    except api.HttpError as e:
+        check(f"quote rejects {type(malformed).__name__}", e.status == 400)
 qt = api.quote_for({"seconds": 10})
 check("quote with empty prompt works", qt["credits"] == 90 and qt["held"] == 108)
 g, _ = api.parse_generate({**GOOD, "seconds": 10}, "u")
