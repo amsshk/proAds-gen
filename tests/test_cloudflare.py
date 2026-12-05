@@ -28,7 +28,10 @@ class ApplicationError(Exception):
         super().__init__(msg); self.type = type
 
 class _Resp:
-    def __init__(self, status, payload): self.status_code, self._p = status, payload
+    def __init__(self, status, payload, *, content_type="application/json", content=b""):
+        self.status_code, self._p = status, payload
+        self.headers = {"content-type": content_type}
+        self.content = content
     def json(self): return self._p
     @property
     def text(self): return str(self._p)
@@ -142,7 +145,7 @@ try:
 except P.ProviderRejected: check("200 with success:false is a rejection", True)
 except Exception as e: check("200 with success:false is a rejection", False)
 
-_HttpxClient.script = _Resp(500, {"errors": [{"message": "boom"}]})
+_HttpxClient.script = _Resp(500, {"success": False, "errors": [{"message": "boom"}]})
 try:
     asyncio.run(c.submit(req, "x")); check("5xx is uncertain, not a rejection", False)
 except P.ProviderRejected: check("5xx is uncertain, not a rejection", False)
@@ -152,6 +155,10 @@ _HttpxClient.script = _Resp(200, {"success": True, "result": {}})
 try:
     asyncio.run(c.submit(req, "x")); check("missing image is an error", False)
 except RuntimeError: check("missing image is an error", True)
+
+_HttpxClient.script = _Resp(200, None, content_type="image/png", content=b"ABC")
+check("binary image response uses the same output path",
+      asyncio.run(c.submit(req, "x")) == "cf:QUJD")
 
 st = asyncio.run(c.poll("cf:QUJD"))
 check("poll reports done immediately", st.done and not st.failed)

@@ -4,6 +4,7 @@ Every submit passes external_task_id = idem_key. Kling is documented to
 require uniqueness per account; whether a duplicate is rejected or silently
 creates a second task is the open question blocker 1 answers.
 """
+import base64
 import os
 from dataclasses import dataclass
 
@@ -303,19 +304,20 @@ class CloudflareClient:
         async with httpx.AsyncClient(timeout=90) as c:
             r = await c.post(self._url(), json=body,
                              headers={"Authorization": f"Bearer {self.token}"})
-        payload = _json(r)
-
-        # Cloudflare answers 200 with success:false for a refusal, so the
-        # status code alone is not the verdict.
-        if r.status_code == 400 or payload.get("success") is False:
-            errs = payload.get("errors") or [{}]
-            msg = errs[0].get("message", "rejected")
-            raise ProviderRejected(f"{r.status_code}: {msg}")
-        if r.status_code >= 500:
-            # Uncertain: it may have run and billed before failing.
+        if r.status_code >= 500 or r.status_code in {408, 429}:
             raise RuntimeError(f"HTTP {r.status_code} from Cloudflare")
         if r.status_code >= 400:
-            raise ProviderRejected(f"HTTP {r.status_code}: {payload}")
+            raise ProviderRejected(f"HTTP {r.status_code} from Cloudflare")
+        content_type = r.headers.get("content-type", "").split(";", 1)[0]
+        if content_type.startswith("image/"):
+            return "cf:" + base64.b64encode(r.content).decode("ascii")
+
+        payload = _json(r)
+        # Workers AI can also refuse a request in a successful HTTP response.
+        if payload.get("success") is False:
+            errors = payload.get("errors") or [{}]
+            message = errors[0].get("message", "rejected")
+            raise ProviderRejected(f"{r.status_code}: {message}")
 
         result = payload.get("result") or {}
         b64 = result.get("image")
