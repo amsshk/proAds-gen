@@ -38,3 +38,9 @@ with `--reference-film`; the review build uses in-memory fixtures and a CSP
 that blocks network requests. The supplied video is not tracked here.
 Customer generation must remain simulated. Only deploy the reviewed Studio UI
 with explicit owner approval and after the current live-readiness checks.
+
+## Future model showcase: reference only
+
+For future consideration: per-model examples with original prompts, hover-to-play where applicable, Copy Prompt and Use Prompt, capabilities and settings, pricing, and subscription eligibility. Use commercially permitted examples and label illustrative material; never pass it off as model output. Admin-managed content is a future idea only.
+
+Do not implement or assign the showcase or admin controls now. Keep the reviewed Studio frontend and layout unchanged. The only current engineering priority is validating the existing Studio against the verified proGen API in isolation, using free fixtures/simulation. Mouza coordinates and reviews; Codex handles integration. No production changes or additional spending.
