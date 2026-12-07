@@ -302,6 +302,8 @@ class GenerateVideoWorkflow:
                     args=[req, idem_key, submission_id],
                     start_to_close_timeout=timedelta(seconds=120),
                     retry_policy=SUBMIT_NO_RETRY,       # INVARIANT 1
+                    # Do not depend on a worker wrapper's return annotation.
+                    result_type=SubmitOutcome,
                 )
             except (ActivityError, ApplicationError) as e:
                 if _is_definitive(e):
