@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>proGen Studio · Creative Workspace</title>
+<style>:root{color-scheme:dark;--base:#121212;--soft:#191919;--raised:#222;--text:#eee;--muted:#aaa;--line:#303030;--accent:#e9e9e7;--focus:#dadada;font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;line-height:1.45}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--text);min-width:280px}button,textarea,select,input{font:inherit}button,a,label.file-button,label.secondary{touch-action:manipulation}button{color:inherit;cursor:pointer}a{color:inherit}button:disabled{opacity:.42;cursor:not-allowed}button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible,input:focus-visible,label:has(+input:focus-visible){outline:2px solid var(--focus);outline-offset:4px}[hidden]{display:none!important}h1,h2,h3,p{margin:0}h1,h2{font-weight:560;letter-spacing:-.05em}h1{font-size:clamp(2.25rem,4vw,3.35rem);line-height:1.05;margin:.55rem 0}h2{font-size:clamp(1.75rem,2.8vw,2.5rem);line-height:1.04;margin:.45rem 0}h3{font-size:1rem;font-weight:550}.muted{color:var(--muted);font-size:.9rem}.eyebrow{color:#aaa;font:600 .68rem/1.3 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase}.top{display:flex;align-items:center;justify-content:space-between;padding:1.15rem clamp(1.1rem,4vw,4rem);min-height:80px;background:linear-gradient(#181818,#151515)}.brand{display:inline-flex;align-items:center;gap:.55rem;text-decoration:none;color:#f2f2f0}.brand b{font-size:1.6rem;letter-spacing:-.08em}.brand small{margin-left:.23rem;letter-spacing:.19em;font-size:.63rem;color:#b3b3b3}.brandmark{font-size:1.66rem;color:#e6e6e6}.top-actions{display:flex;gap:.8rem;align-items:center}.workspace-tag,.soft-pill{color:#ddd;background:#242424;border-radius:100px;padding:.38rem .72rem;font-size:.76rem;white-space:nowrap}.icon-button,.avatar{border:0;background:#292929;min-width:37px;min-height:37px;border-radius:50%;font-weight:600}.avatar{background:#e6e6e6;color:#161616}
+.workspace{display:grid;grid-template-columns:54px minmax(235px,282px) minmax(360px,1fr) minmax(215px,264px);gap:clamp(.9rem,2.2vw,2.7rem);max-width:1740px;margin:auto;padding:1.8rem clamp(1rem,3vw,3.5rem) 2.85rem}.rail{display:flex;flex-direction:column;gap:.65rem;padding-top:.5rem}.rail-btn{width:44px;height:44px;border:0;border-radius:11px;background:transparent;color:#b0b0b0;display:grid;place-items:center}.rail-btn:hover,.rail-btn[aria-pressed=true]{background:#2a2a2a;color:#fff}.rail-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}#jump-settings{margin-top:auto}.controls,.inspector,.stage{min-width:0}.controls,.inspector{padding-top:.5rem}.intro{margin-bottom:1.35rem}.controls label:not(.file-button),.track-row label,.slider-row label{display:block;font-weight:500;font-size:.875rem}.controls textarea{width:100%;min-height:142px;resize:vertical;display:block;margin:.45rem 0 .75rem;padding:.85rem;background:#212121;border:0;border-radius:11px;outline:none;color:#f3f3f3}.controls textarea::placeholder{color:#929292}.generate,.secondary,.file-button{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;border:0;border-radius:9px;min-height:40px;padding:.45rem .72rem;font-weight:620;font-size:.87rem;text-align:center}.generate{color:#111;background:#eee;width:100%;min-height:43px}.generate:not(:disabled):hover{background:white}.secondary,.file-button{background:#262626;color:#efefef}.secondary:hover,.file-button:hover{background:#343434}.file-button{width:100%;margin-top:.6rem;cursor:pointer;overflow-wrap:anywhere}.ghost{border:0;background:transparent;padding:.35rem .15rem;color:#ccc;min-height:32px;font-size:.81rem;text-decoration:underline;text-underline-offset:4px}.field-stack{display:grid;gap:.33rem;margin-top:1rem}.field-stack select{display:block;width:100%;background:#222;color:#e8e8e8;border:0;border-radius:7px;height:36px;padding:0 .6rem;margin:0 0 .34rem}.field-stack #duration-controls select{margin-top:.3rem}.plan{margin-top:.9rem}.plan p{margin-top:.33rem;font-size:.8rem}input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip-path:inset(50%)}
+.stage-header,.stage-footer,.gallery-heading,.inspector-heading,.timeline-heading,.status-line{display:flex;align-items:center;justify-content:space-between;gap:.7rem}.stage-header{margin-bottom:.7rem}.stage-header h2{margin-bottom:0}.canvas{position:relative;isolation:isolate;min-height:clamp(230px,29vw,490px);overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 52% 46%,#242626 0,#181919 41%,#121212 70%);--media-aspect:16 / 9}.ambient{position:absolute;inset:12% 9%;background:radial-gradient(ellipse,#5556,transparent 66%);opacity:.2;pointer-events:none}.visual{position:relative;width:100%;aspect-ratio:var(--media-aspect);max-height:430px;min-height:0;display:grid;place-items:center;overflow:visible;transform:translate(var(--x,0px),var(--y,0px)) rotate(var(--rot,0deg)) scale(var(--scale,1));opacity:var(--op,1);filter:var(--look,none);will-change:transform}.visual img,.visual video,.visual svg{display:block;width:100%;height:100%;max-height:inherit;object-fit:contain;min-height:0}.visual svg{width:96%;max-height:320px;animation:float 7s ease-in-out infinite}.visual .reference-film{mix-blend-mode:screen;filter:contrast(1.23);mask-image:radial-gradient(ellipse at 50% 48%,black 48%,transparent 80%)}@keyframes float{50%{transform:translateY(-9px) rotate(-1deg)}}.canvas-label{position:absolute;left:.9rem;bottom:.65rem;font-size:.65rem;font-family:ui-monospace,monospace;color:#bcbcbc;letter-spacing:.08em;text-transform:uppercase;pointer-events:none}.stage-footer{margin-top:.45rem;flex-wrap:wrap}.segmented{display:flex;background:#1e1e1e;border-radius:8px;padding:.2rem;gap:.12rem;width:max-content}.segmented button{min-height:32px;background:transparent;border:0;border-radius:6px;padding:.33rem .66rem;color:#bbb;font-size:.84rem;white-space:nowrap}.segmented [aria-pressed=true]{background:#363636;color:#fff}.status-line{min-height:52px}.status-line p{font-size:.86rem;color:#bababa;overflow-wrap:anywhere}.timeline{margin-top:.25rem}.playback{display:flex;align-items:center;gap:.6rem;margin-bottom:.7rem}.playback button{min-width:31px;min-height:31px;border:0;background:#232323;border-radius:6px;padding:.2rem;color:#e4e4e4;font-size:.73rem}.playback output{font: .75rem ui-monospace,monospace;color:#ccc}.playback input{flex:1;min-width:1rem}.timeline-heading{margin-bottom:.27rem}.track-row{display:grid;grid-template-columns:89px minmax(0,1fr);align-items:center;gap:.45rem;margin:.25rem 0;color:#bdbdbd;font-size:.8rem}.track-row label{font-size:.78rem;cursor:pointer}.track{height:23px;background:repeating-linear-gradient(90deg,#262626 0 10%,#212121 10% 10.25%);border-radius:5px;position:relative;overflow:hidden}.track::before{content:"";position:absolute;background:#fff;opacity:.8;width:1px;height:100%;left:var(--playhead,0%);top:0}.marker{width:2px;height:100%;position:absolute;background:#aaa;top:0}.audio-track{background:#1d1d1d;color:#b0b0b0;padding:1px .55rem}
+.inspector h2{margin: .52rem 0 1.35rem}.asset-actions{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}.asset-actions label{cursor:pointer}.inspector-heading{margin:.92rem 0 .36rem}.slider-row{display:grid;grid-template-columns:3.6rem 1fr 3.25rem;align-items:center;gap:.42rem;margin:.35rem 0}.slider-row output{font-variant-numeric:tabular-nums;text-align:right;color:#c8c8c8;font-size:.79rem}input[type=range]{width:100%;min-width:0;accent-color:#d2d2d2}.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.38rem}.look{min-width:0;border:0;background:#232323;border-radius:7px;padding:.29rem .21rem .32rem;color:#d0d0d0;font-size:.65rem;line-height:1.2;white-space:nowrap}.look::before{content:"";display:block;height:32px;border-radius:5px;margin-bottom:.26rem;background:var(--look-bg,linear-gradient(130deg,#6b6b6b,#222 60%,#4b4b4b));box-shadow:inset 0 0 10px #0003}.look[aria-pressed=true]{box-shadow:inset 0 0 0 1px #aaa;color:#fff}
+.gallery{max-width:1740px;margin:auto;padding:2.1rem clamp(1rem,6vw,6rem) 4.6rem;background:linear-gradient(#151515,transparent 15rem)}.gallery-heading{align-items:end;margin-bottom:1.4rem}.gallery-heading .muted{margin-top:.58rem}.gallery-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(.75rem,1.8vw,1.7rem)}.card{min-width:0;display:flex;flex-direction:column;gap:.55rem}.card-visual{width:100%;border:0;border-radius:11px;aspect-ratio:16/10;background:var(--card-bg);display:grid;place-items:center;position:relative;color:#f7f7f7;overflow:hidden}.card-visual img,.card-visual video{width:100%;height:100%;object-fit:cover}.card-mark{font:500 3.3rem/.8 Georgia,serif;filter:drop-shadow(0 3px 5px #111)}.badge{display:inline-block;position:absolute;bottom:.4rem;right:.45rem;padding:.2rem .38rem;background:#111c;color:white;border-radius:5px;font-size:.67rem}.card-meta{color:#adadad;font:500 .65rem ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em}.card p{font-size:.85rem;color:#d6d6d6;overflow-wrap:anywhere;flex:1}.card .secondary{width:100%}.mode-note,#mode-banner{display:block;padding:.48rem .7rem;font-size:.76rem;text-align:center;background:#242424;color:#ccc}#mode-banner:empty{display:none}dialog{max-width:min(28rem,92vw);border:0;border-radius:12px;background:#242424;color:#f6f6f6;padding:1.4rem}dialog p{margin:.9rem 0}dialog::backdrop{background:#0009}
+@media(max-width:1140px){.workspace{grid-template-columns:42px minmax(195px,240px) minmax(310px,1fr) minmax(175px,205px);gap:1rem}.rail-btn{width:39px;height:39px}.slider-row{grid-template-columns:3rem 1fr 2.7rem;gap:.35rem}}
+@media(max-width:920px){.workspace{grid-template-columns:37px minmax(190px,235px) minmax(0,1fr)}.inspector{grid-column:2/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:1.6rem;align-items:start}.inspector>.eyebrow,.inspector>h2,.asset-actions{grid-column:1/-1}.asset-actions{width:min(100%,300px)}.inspector-heading:nth-of-type(4){grid-column:2;grid-row:4}.looks{grid-column:2;grid-row:5}.gallery-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.top{padding:.65rem 1rem;min-height:60px}.top-actions{gap:.4rem}.workspace-tag{display:none}.workspace{grid-template-columns:1fr;padding:0 1rem 1.4rem;gap:.9rem}.rail{flex-direction:row;align-items:center;padding-top:.5rem}#jump-settings{margin:0 0 0 auto}.controls{padding-top:0}.stage{padding-top:.3rem}.inspector{grid-column:auto;display:block}.canvas{min-height:235px}.workspace .field-stack{grid-template-columns:1fr 1fr;column-gap:.6rem}.field-stack label[for=model],.field-stack #model,.field-stack #duration-controls{grid-column:1/-1}.gallery{padding:1.4rem 1rem 2.3rem}.gallery-heading{align-items:start;flex-direction:column}.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem .7rem}.track-row{grid-template-columns:72px minmax(0,1fr)}.top .brand small{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" aria-label="proGen home"><span class="brandmark" aria-hidden="true">◈</span><b>proGen</b><small>STUDIO</small></a>
+  <div class="top-actions"><span class="workspace-tag">Creative Studio</span><button id="notices" class="icon-button" type="button" aria-label="Studio notifications" title="Notifications">♧</button><button id="profile" class="avatar" type="button" title="Account" aria-label="Account">P</button></div>
+</header>
+<div class="workspace">
+ <nav class="rail" aria-label="Studio modes">
+   <button type="button" class="rail-btn" data-mode="video" aria-pressed="true" title="Video Studio" aria-label="Video Studio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></button>
+   <button type="button" class="rail-btn" data-mode="image" aria-pressed="false" title="Image Studio" aria-label="Image Studio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 6-5 4 3 3-4 4 6"/></svg></button>
+   <button type="button" class="rail-btn" id="jump-library" title="Gallery" aria-label="Go to gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg></button>
+   <button type="button" class="rail-btn" id="jump-settings" title="Settings" aria-label="Go to settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+ </nav>
+ <aside class="controls" aria-labelledby="mode-heading">
+   <span class="eyebrow">01 / CREATE</span><h1 id="mode-heading">Video</h1>
+   <p class="muted intro">Describe the shot you want to make.</p>
+   <label for="prompt">Prompt</label>
+   <textarea id="prompt" maxlength="2000" placeholder="A slow camera move around floating sunglasses, with a clean edge light and a seamless dark backdrop…"></textarea>
+   <button class="generate" data-generate type="button" disabled>Generate</button>
+   <div id="reference-controls"><label class="file-button" for="ref-file">＋ <span id="ref-name">Add reference image</span></label><input id="ref-file" type="file" accept="image/jpeg,image/png"><button type="button" id="clear-ref" class="ghost" hidden>Remove reference</button></div>
+   <div class="field-stack">
+      <label for="model">Model</label><select id="model"><option>Automatic · selected by proGen</option></select>
+      <div id="duration-controls"><label for="duration">Duration</label><select id="duration"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option></select></div>
+      <label for="aspect">Aspect ratio</label><select id="aspect"><option value="16:9">16:9 · Widescreen</option><option value="9:16">9:16 · Vertical</option><option value="1:1">1:1 · Square</option></select>
+      <label for="quality">Quality</label><select id="quality"><option value="standard">Standard</option><option value="preview">Preview</option><option value="hd">HD preference</option></select>
+   </div>
+   <div class="plan"><span class="eyebrow">PLAN &amp; USAGE</span><p id="quote" class="muted" aria-live="polite">Checking session…</p><p id="balance" class="muted">Wallet not loaded.</p></div>
+ </aside>
+ <main class="stage" aria-label="Preview and timeline">
+   <div class="stage-header"><div><span class="eyebrow">02 / PREVIEW</span><h2>Preview</h2></div><span class="soft-pill" id="model-badge">Auto · proGen</span></div>
+   <div class="canvas" id="canvas">
+     <div class="ambient"></div>
+     <div id="visual" class="visual">
+       <svg id="sample-art" viewBox="0 0 720 360" role="img" aria-label="Floating sunglasses against a dark backdrop">
+         <defs><linearGradient id="rim" x2=".8" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#e6e9ec"/><stop offset=".33" stop-color="#858a90"/><stop offset=".64" stop-color="#131517"/><stop offset="1" stop-color="#8e9499"/></linearGradient><linearGradient id="lens" x2=".25" y2="1"><stop stop-color="#6e7680"/><stop offset=".29" stop-color="#252930"/><stop offset=".85" stop-color="#08090c"/></linearGradient><filter id="shade"><feDropShadow dx="6" dy="14" stdDeviation="16" flood-color="#030303" flood-opacity=".93"/></filter></defs>
+         <g transform="translate(44,64) rotate(-8 320 105)" filter="url(#shade)">
+          <path d="M72 91 181 55 518 85 592 128 578 136 501 105 180 75 74 110Z" fill="#383d41" stroke="#8f959a" stroke-width="4"/>
+          <path d="M64 90C113 56 213 64 286 82L306 101C317 93 340 94 354 99L378 81C440 63 546 64 595 91L593 122 573 130C547 224 454 230 402 206 375 194 360 166 357 128 346 115 319 115 309 129 305 171 291 194 262 208 193 237 110 214 87 131L66 123Z" fill="url(#rim)" stroke="#d0d4d6" stroke-width="3"/>
+          <path d="M94 101C138 80 225 83 278 97 299 107 283 158 269 181 245 210 185 212 146 192 114 177 103 141 94 101ZM381 105C422 83 522 80 564 100 555 147 545 174 512 192 480 210 426 211 403 190 386 174 372 123 381 105Z" fill="url(#lens)" stroke="#0b0b0d" stroke-width="5"/>
+          <path d="M105 116C160 96 226 94 274 104M389 117C448 91 518 93 552 104" fill="none" stroke="#ddd" stroke-opacity=".42" stroke-width="2"/>
+         </g>
+       </svg>
+     </div>
+     <span id="canvas-label" class="canvas-label">Reference · floating eyewear</span>
+   </div>
+   <div class="stage-footer"><div class="segmented" aria-label="Prompt controls"><button id="auto" type="button" aria-pressed="true">Auto</button><button id="manual" type="button" aria-pressed="false">Manual</button></div><button class="secondary" type="button" id="retry" hidden>Resume existing request</button><button class="secondary" data-generate type="button" disabled>Generate</button></div>
+   <div class="status-line"><p id="status" role="status" aria-live="polite">Ready for a prompt.</p><button id="refresh-result" class="ghost" type="button" hidden>Refresh playback</button></div>
+   <section class="timeline" id="timeline" aria-label="Editing timeline">
+     <div class="playback"><button id="previous" type="button" aria-label="Start of clip" title="Start of clip">|◀</button><button id="play" type="button" aria-label="Play preview">▶</button><button id="next" type="button" aria-label="End of clip" title="End of clip">▶|</button><output id="position">0:00</output><input id="scrub" aria-label="Playhead" type="range" min="0" max="5" step=".01" value="0"></div>
+     <div class="timeline-heading"><span class="eyebrow">TIMELINE</span><button id="split" class="ghost" type="button">Add split marker</button></div>
+     <div class="track-row"><span>Video</span><div class="track" id="track-video"></div></div>
+     <div class="track-row"><label for="audio-file">Audio / Mic</label><input id="audio-file" type="file" accept="audio/*"><div class="track audio-track" id="track-audio"><label for="audio-file" id="audio-label">＋ Add audio</label></div></div>
+   </section>
+ </main>
+ <aside class="inspector" aria-labelledby="inspector-title">
+   <span class="eyebrow">03 / EDIT</span><h2 id="inspector-title">Inspector</h2>
+   <div class="asset-actions"><label for="media-file" class="secondary">Import media</label><input id="media-file" type="file" accept="image/*,video/*"><button id="export" type="button" class="secondary">Export project</button></div>
+   <div class="inspector-heading"><h3>Transform</h3><button id="reset" type="button" class="ghost">Reset</button></div>
+   <div id="transforms"></div>
+   <div class="inspector-heading"><h3>Explore</h3><span class="muted">Looks</span></div>
+   <div id="looks" class="looks"></div>
+ </aside>
+</div>
+<section id="gallery" class="gallery" aria-labelledby="gallery-title">
+ <div class="gallery-heading"><div><span class="eyebrow">04 / LIBRARY</span><h2 id="gallery-title">Generated media</h2><p class="muted">Session results and reference prompts. Reference examples aren’t model outputs.</p></div>
+ <div class="segmented" aria-label="Filter gallery"><button type="button" data-filter="video" aria-pressed="true">Videos</button><button type="button" data-filter="image" aria-pressed="false">Images</button></div></div>
+ <div id="gallery-grid" class="gallery-grid"></div>
+</section>
+<dialog id="info-dialog"><h2 id="dialog-title"></h2><p id="dialog-content"></p><form method="dialog"><button class="secondary">Close</button></form></dialog>
+<div id="mode-banner" role="note"></div>
+<script>/* Transport and job state. Never sends an owner/paid override. */
+const StudioContract = (() => {
+  class StudioError extends Error {
+    constructor(message, status) { super(message); this.status = status; }
+  }
+  function createTransport({fetchFn, page}) {
+    const origin = new URL(page);
+    const base = new URL(".", origin);
+    return async (path, body, file) => {
+      const url = new URL("api/" + path, base);
+      if (url.origin !== origin.origin || !url.href.startsWith(new URL("api/",base).href)) {
+        throw new StudioError("Invalid API path");
+      }
+      const options = {credentials:"same-origin",cache:"no-store",redirect:"error"};
+      if(file || body) {
+        options.method="POST";
+        options.headers={"Content-Type":file ? file.type : "application/json"};
+        options.body=file || JSON.stringify(body);
+      }
+      const response=await fetchFn(url.href,options);
+      let json={};
+      try { json=await response.json(); } catch { /* error mapped below */ }
+      if (!response.ok) throw new StudioError(json.error || ("Studio returned " + response.status),response.status);
+      if(!json || typeof json!=="object") throw new StudioError("Invalid Studio response.");
+      return json;
+    };
+  }
+  const clean = b => ({
+    prompt:String(b.prompt || "").trim(), media:b.media, aspect:b.aspect,
+    seconds:b.media==="image" ? 0 : Number(b.seconds), quality:b.quality,
+    capability:b.capability, audio:Boolean(b.audio),
+  });
+  const quoteFor = async (request, brief) => {
+    const data=await request("quote",clean(brief));
+    if (!Number.isInteger(data.credits) || data.credits<0 || !Number.isInteger(data.held) || data.held<data.credits) {
+      throw new StudioError("No valid quote. Retry before generating.");
+    }
+    return data;
+  };
+  function prepare(brief, quote, file, token) {
+    const b=clean(brief);
+    if(!b.prompt || b.prompt.length>2000) throw new StudioError("Enter a prompt of 1–2,000 characters.");
+    if(typeof token!=="string" || token.length<16) throw new StudioError("A secure session is required.");
+    if(!Number.isInteger(quote?.credits) || quote.credits<0) throw new StudioError("Confirm a current quote first.");
+    if(file && (b.media!=="video" || !["image/jpeg","image/png"].includes(file.type) || file.size>5*1024*1024 || file.size===0)) {
+      throw new StudioError("Choose a JPEG or PNG between 1 byte and 5 MB.");
+    }
+    return {body:Object.assign(b,{request_token:token,max_token_spend:quote.credits}),file,id:null,inFlight:false};
+  }
+  const idPart = id => {
+    if(typeof id!=="string" || !/^gen-[A-Za-z0-9_.:-]{1,128}-[0-9a-f]{32}$/.test(id)) {
+      throw new StudioError("No valid job ID. Resume this request rather than starting another.");
+    }
+    return encodeURIComponent(id);
+  };
+  async function resultFor(request,id) {
+    const data=await request("result/"+idPart(id));
+    if(data.simulated===true) return {kind:"simulation",url:null,credits:data.credits_charged};
+    let url=null;
+    try { url=new URL(data.asset_url); } catch { /* checked below */ }
+    if(!url || url.protocol!=="https:" || url.username || url.password) {
+      throw new StudioError("Playback is unavailable. Refresh this result; don't run another generation.");
+    }
+    return {kind:"asset",url:url.href,credits:data.credits_charged};
+  }
+  async function follow({request, job, notify=()=>{}, pause=()=>Promise.resolve(), limit=60}) {
+    if(job.inFlight) return {kind:"busy"};
+    job.inFlight=true;
+    try {
+      if(!job.id) {
+        if(job.file && !job.body.image_url) {
+          notify("Uploading the reference…");
+          const upload=await request("reference",null,job.file);
+          let u;
+          try {u=new URL(upload.image_url);} catch {}
+          if(!u || u.protocol!=="https:" || u.username || u.password) throw new StudioError("Reference upload did not return a valid HTTPS URL.");
+          job.body.image_url=u.href;
+        }
+        const submitted=await request("generate",job.body);
+        idPart(submitted.workflow_id);
+        job.id=submitted.workflow_id;
+      }
+      for(let i=0;i<limit;i++) {
+        const current=await request("status/"+idPart(job.id));
+        if(current.stage==="done") return resultFor(request,job.id);
+        if(current.stage==="failed") return {kind:"failed",url:null};
+        if(current.unknown===true || ["unknown","escalated"].includes(current.stage)) return {kind:"waiting",unknown:true};
+        const stages={reserving:"Reserving preview tokens",submitting:"Sending request",rendering:"Generating preview",storing:"Saving result",settling:"Settling tokens"};
+        const p=Number.isFinite(current.pct) ? " · "+Math.max(0,Math.min(100,Math.round(current.pct)))+"%" : "";
+        notify((stages[current.stage] || "Queued")+p);
+        if(i+1<limit) await pause();
+      }
+      return {kind:"waiting"};
+    } finally {job.inFlight=false;}
+  }
+  function createDemo() {
+    const jobs=new Map(),tokens=new Map();
+    let available=240;
+    return async (path,body) => {
+      if(path==="token-balance")return {enabled:true, available,reserved:0};
+      if(path==="quote"){
+        const credits=body.media==="image"?8:Math.ceil(body.seconds/5)*45;
+        return {credits,held:Math.ceil(credits*1.2),summary:"Local fixture"};
+      }
+      if(path==="reference")return {image_url:"https://reference.invalid/local-fixture.png"};
+      if(path==="generate") {
+        if(tokens.has(body.request_token)) return {workflow_id:tokens.get(body.request_token)};
+        if(body.max_token_spend>available) throw new StudioError("Not enough fixture tokens.",402);
+        const id="gen-preview-"+crypto.randomUUID().replaceAll("-","");
+        const cost=body.max_token_spend;
+        jobs.set(id,{polls:0,cost,settled:false});tokens.set(body.request_token,id);
+        return {workflow_id:id};
+      }
+      const [action,id]=path.split("/");
+      const job=jobs.get(id);
+      if(!job) throw new StudioError("That fixture job isn't in this session.",404);
+      if(action==="status") {
+        const stages=["reserving","rendering","storing","done"];
+        const stage=stages[Math.min(job.polls++,stages.length-1)];
+        return {stage,pct:Math.min(100,job.polls*25)};
+      }
+      if(action==="result") {
+        if(!job.settled){available-=job.cost;job.settled=true;}
+        return {asset_url:null,simulated:true,credits_charged:job.cost};
+      }
+      throw new StudioError("Unknown fixture route.",404);
+    };
+  }
+  return {StudioError,createTransport,createDemo,clean,quoteFor,prepare,resultFor,follow};
+})();
+if(typeof module!=="undefined") module.exports=StudioContract;
+
+(() => {
+  "use strict";
+  const previewFilm = /*PREVIEW_FILM*/ null;
+  const previewMode = false;
+  const C=StudioContract;
+  const $=id=>document.getElementById(id);
+  const all=s=>[...document.querySelectorAll(s)];
+  const request=previewMode ? C.createDemo() : C.createTransport({fetchFn:fetch.bind(window),page:location.href});
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  const setStatus=t=>{$("status").textContent=t;};
+  const formatSec=t=>{const s=Math.max(0,Math.floor(t || 0));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");};
+  const templates=[
+    {media:"video",title:"Night eyewear",mark:"∞",background:"radial-gradient(ellipse at 44% 43%,#646668,#1b1c1c 52%,#090909)",prompt:"Floating sunglasses against a seamless charcoal backdrop. Slow orbit, clean side lighting, crisp lens reflections."},
+    {media:"video",title:"Coffee, in slow motion",mark:"◉",background:"radial-gradient(ellipse at 35% 30%,#7d6151,#302720 51%,#141111)",prompt:"A dark ceramic cup in soft morning light. A slow push toward curling steam, with a neat commercial end frame."},
+    {media:"video",title:"Footwear drop",mark:"↝",background:"linear-gradient(133deg,#5b5e60,#202421 46%,#474b46)",prompt:"One sneaker turns against an architectural concrete backdrop. Soft shadows, focused styling, and a clean product close-up."},
+    {media:"video",title:"Metal and light",mark:"◒",background:"radial-gradient(ellipse at 66% 37%,#79777b,#2b292d 38%,#181719 78%)",prompt:"A silver watch suspended in darkness. Controlled specular highlights reveal the crown and the brushed-metal bracelet."},
+    {media:"image",title:"Clean packshot",mark:"▣",background:"linear-gradient(155deg,#727374,#1c1d20 57%,#3f4243)",prompt:"A graphite camera in a simple studio packshot, sharp logo detail, subtle reflection, and space for retail copy."},
+    {media:"image",title:"Hotel dusk",mark:"▤",background:"linear-gradient(155deg,#81746d,#49484a 43%,#202324)",prompt:"An understated resort entrance at blue hour, warm interior accents, soft sky, and architectural editorial framing."},
+    {media:"image",title:"Hero fabric",mark:"≋",background:"linear-gradient(142deg,#514850,#131415 53%,#69656e)",prompt:"Sculptural dark fabric catches a narrow beam of soft light. Museum-grade texture and ample negative space."},
+    {media:"image",title:"Beauty still life",mark:"◇",background:"radial-gradient(ellipse at 64% 35%,#776e72,#373437 42%,#181719 76%)",prompt:"An opaque skincare bottle balanced on a stone plinth, soft daylight, natural surface detail and restrained styling."},
+  ];
+  const looks=[
+    ["Cinematic","contrast(1.16) saturate(.78)","linear-gradient(140deg,#74717a,#343638 44%,#191c22)"],
+    ["Artistic","saturate(1.28) hue-rotate(12deg)","linear-gradient(115deg,#7d686e,#2d303c,#4b544f)"],
+    ["Retro","sepia(.36) saturate(.82)","linear-gradient(145deg,#9f8675,#484243 58%,#222)"],
+    ["Sepia","sepia(.8)","linear-gradient(124deg,#ac9583,#5c4a40 56%,#302522)"],
+    ["Minimal B&W","grayscale(1) contrast(1.2)","linear-gradient(125deg,#d1d1d1,#444 45%,#1b1b1b)"],
+    ["Color Pop","saturate(1.74)","linear-gradient(140deg,#98756c,#443949 60%,#344843)"],
+    ["Vibrant","saturate(1.5) brightness(1.14)","linear-gradient(125deg,#a29584,#445451 55%,#292a2e)"],
+    ["Dark Mode","brightness(.69) contrast(1.16)","linear-gradient(120deg,#42434a,#161719 56%,#323335)"],
+    ["VFX","contrast(1.44) grayscale(.37)","linear-gradient(146deg,#849095,#33384a 44%,#121313)"],
+  ];
+  const sliders=[
+    ["x","X",-160,160,1,0,"px"],["y","Y",-160,160,1,0,"px"],
+    ["scale","Scale",50,175,1,100,"%"],["rot","Rotation",-180,180,1,0,"°"],
+    ["speed","Speed",.25,2,.25,1,"×"],["op","Opacity",0,100,1,100,"%"]
+  ];
+  const original=$("sample-art").cloneNode(true);
+  let media="video",filter="video",auto=true,revision=0,quoted=null,debounce,quoteBusy=false,pending=null,selected=null;
+  let mediaElement=null,mediaObjectURL=null, audioElement=null,audioURL=null, markers=[], activeLook=-1, resumeLocked=false;
+  let currentTime=0, clock=null, rafAt=0, ref=null, gallery=[];
+  const styles={};
+  function brief(){
+    return C.clean({prompt:$("prompt").value,media,aspect:$("aspect").value,seconds:$("duration").value,
+      capability:auto?"product":"cinema",quality:$("quality").value,audio:media==="video"});
+  }
+  function redrawControls(){
+    const matches=quoted?.key===JSON.stringify(brief());
+    for(const button of all("[data-generate]")){
+      button.disabled=quoteBusy || !!pending || !matches || !brief().prompt;
+      button.textContent=matches?"Generate · "+quoted.data.credits+" tokens":"Generate";
+    }
+    $("retry").hidden=!pending || !!pending.inFlight || !resumeLocked;
+    for(const control of all("[data-mode],#prompt,#ref-file,#duration,#quality,#aspect,#auto,#manual,#clear-ref")){
+      control.disabled=!!pending;
+    }
+  }
+  async function refreshQuote(){
+    const v=++revision;
+    const data=brief(), key=JSON.stringify(data);
+    quoteBusy=true;quoted=null;redrawControls();
+    try{
+      const price=await C.quoteFor(request,data);
+      if(v!==revision)return;
+      quoted={key,data:price};
+      $("quote").textContent=price.credits+" tokens per generation · "+price.held+" temporarily reserved.";
+    }catch(err){
+      if(v!==revision)return;
+      $("quote").textContent=err.status===401?"Sign in to get a token quote.":"Couldn’t fetch the quote. Change a setting or retry.";
+      if(err.status===401) setStatus("Sign in to Studio to generate media.");
+    }finally{
+      if(v===revision){quoteBusy=false;redrawControls();}
+    }
+  }
+  function queueQuote(){
+    revision++;quoted=null;quoteBusy=true;redrawControls();clearTimeout(debounce);
+    debounce=setTimeout(refreshQuote,260);
+  }
+  async function balance(){
+    try{
+      const b=await request("token-balance");
+      if(b.enabled && Number.isFinite(b.available)){
+        $("balance").textContent=Number(b.available).toLocaleString()+" "+(previewMode?"fixture ":"")+"tokens available"+(b.reserved>0?" · "+b.reserved+" on hold":"")+".";
+      }else $("balance").textContent="Wallet total unavailable here.";
+    }catch{$("balance").textContent="Wallet total unavailable here.";}
+  }
+  function syncTimeline(){
+    const duration=Number($("scrub").max) || 5;
+    $("scrub").value=currentTime;$("position").value=formatSec(currentTime);
+    $("track-video").style.setProperty("--playhead",(100*currentTime/duration)+"%");
+    $("track-audio").style.setProperty("--playhead",(100*currentTime/duration)+"%");
+  }
+  function togglePlayUI(playing){
+    $("play").textContent=playing?"❚❚":"▶";
+    $("play").setAttribute("aria-label",playing?"Pause preview":"Play preview");
+  }
+  function stopClock(){
+    if(clock!==null) cancelAnimationFrame(clock);
+    clock=null;rafAt=0;togglePlayUI(false);
+    if(audioElement)audioElement.pause();
+  }
+  function play(){
+    if(mediaElement instanceof HTMLVideoElement){
+      if(!mediaElement.paused){mediaElement.pause();return;}
+      mediaElement.play().catch(()=>setStatus("Playback is unavailable. Try refreshing the result."));
+      return;
+    }
+    if(clock!==null){stopClock();return;}
+    if(currentTime>=Number($("scrub").max))currentTime=0;
+    if(audioElement){audioElement.currentTime=Math.min(currentTime,audioElement.duration || currentTime);audioElement.play().catch(()=>{});}
+    togglePlayUI(true);
+    const tick=t=>{
+      if(rafAt)currentTime+=(t-rafAt)/1000*Number(styles.speed.value);
+      rafAt=t;
+      if(currentTime>=Number($("scrub").max)){currentTime=Number($("scrub").max);syncTimeline();stopClock();return;}
+      syncTimeline();clock=requestAnimationFrame(tick);
+    };
+    clock=requestAnimationFrame(tick);
+  }
+  function editMarkers(){
+    $("track-video").replaceChildren(...markers.map(p=>{
+      const mark=document.createElement("i");mark.className="marker";mark.style.left=(100*p/Number($("scrub").max))+"%";
+      mark.title="Split marker at "+p.toFixed(2)+" seconds";return mark;
+    }));
+  }
+  function seek(t){
+    currentTime=Math.max(0,Math.min(Number($("scrub").max),Number(t)));syncTimeline();
+    if(mediaElement instanceof HTMLVideoElement && Number.isFinite(mediaElement.duration)) mediaElement.currentTime=currentTime;
+    if(audioElement && Number.isFinite(audioElement.duration))audioElement.currentTime=Math.min(currentTime,audioElement.duration);
+  }
+  function playback(node){
+    node.playsInline=true;node.preload="metadata";
+    node.addEventListener("loadedmetadata",()=>{
+      if(mediaElement!==node)return;
+      if(Number.isFinite(node.duration)) $("scrub").max=node.duration;
+      syncTimeline();
+    });
+    node.addEventListener("timeupdate",()=>{if(mediaElement===node){currentTime=node.currentTime;syncTimeline();}});
+    node.addEventListener("play",()=>{if(mediaElement!==node)return;togglePlayUI(true);if(audioElement){audioElement.currentTime=Math.min(node.currentTime,audioElement.duration || node.currentTime);audioElement.play().catch(()=>{});}});
+    for(const event of ["pause","ended"]) node.addEventListener(event,()=>{if(mediaElement===node){togglePlayUI(false);if(audioElement)audioElement.pause();}});
+    node.addEventListener("error",()=>{
+      if(mediaElement===node && selected?.id){setStatus("Playback link may have expired. Refresh the existing result.");$("refresh-result").hidden=false;}
+    });
+  }
+  function setVisual({type,url,label,reference=false}={}){
+    const old=mediaElement;
+    if(old instanceof HTMLVideoElement) old.pause();
+    stopClock();currentTime=0;markers=[];editMarkers();
+    $("scrub").max=$("duration").value;
+    mediaElement=null;
+    if(url){
+      const node=document.createElement(type==="video"?"video":"img");
+      mediaElement=node;
+      node.alt=label || "";
+      if(node.tagName==="VIDEO") playback(node);
+      if(reference){node.classList.add("reference-film");node.muted=true;node.loop=true;}
+      node.referrerPolicy="no-referrer";node.src=url;$("visual").replaceChildren(node);
+    }else{$("visual").replaceChildren(original.cloneNode(true));}
+    $("canvas-label").textContent=label || "Reference · floating eyewear";
+    syncTimeline();updateTransforms();
+    $("refresh-result").hidden=!(selected?.id && !selected.simulated);
+  }
+  function defaultVisual(){
+    selected=null;
+    if(previewFilm && media==="video") setVisual({type:"video",url:previewFilm,reference:true,label:"Reference film · floating eyewear"});
+    else setVisual({label:"Illustrated reference · floating eyewear"});
+  }
+  function updateAspect(){
+    $("canvas").style.setProperty("--media-aspect",$("aspect").value.replace(":"," / "));
+    if(!mediaElement||mediaElement.tagName!=="VIDEO")$("scrub").max=$("duration").value;
+    syncTimeline();editMarkers();
+  }
+  function setMode(value){
+    if(pending || !["video","image"].includes(value))return;
+    const changed=media!==value;
+    media=value;$("mode-heading").textContent=media==="video"?"Video":"Image";
+    $("duration-controls").hidden=$("timeline").hidden=$("reference-controls").hidden=media==="image";
+    for(const node of all("[data-mode]"))node.setAttribute("aria-pressed",node.dataset.mode===media);
+    if(changed){
+      $("prompt").placeholder=media==="image"?"A studio packshot of a graphite camera, edge-lit on dark stone…":"A slow camera move around floating sunglasses, with a clean edge light…";
+      defaultVisual();queueQuote();
+    }
+    filterGallery(value);updateAspect();
+  }
+  function updateTransforms(){
+    const v=$("visual"), val=id=>Number(styles[id]?.value);
+    v.style.setProperty("--x",val("x")+"px");v.style.setProperty("--y",val("y")+"px");
+    v.style.setProperty("--scale",val("scale")/100);v.style.setProperty("--rot",val("rot")+"deg");v.style.setProperty("--op",val("op")/100);
+    v.style.setProperty("--look",looks[activeLook]?.[1] || "none");
+    if(mediaElement?.tagName==="VIDEO") mediaElement.playbackRate=val("speed");
+    if(audioElement)audioElement.playbackRate=val("speed");
+  }
+  function setLook(index){
+    activeLook=index;
+    for(const node of all(".look"))node.setAttribute("aria-pressed",Number(node.dataset.look)===index);
+    updateTransforms();
+  }
+  for(const [id,label,min,max,step,value,unit] of sliders){
+    const row=document.createElement("div");row.className="slider-row";
+    const text=document.createElement("label");text.htmlFor="setting-"+id;text.textContent=label;
+    const input=document.createElement("input");Object.assign(input,{id:text.htmlFor,type:"range",min,max,step,value});
+    const output=document.createElement("output");output.htmlFor=text.htmlFor;output.value=value+unit;
+    input.addEventListener("input",()=>{output.value=input.value+unit;updateTransforms();});
+    row.append(text,input,output);$("transforms").append(row);styles[id]=input;
+  }
+  for(const [index,item] of looks.entries()){
+    const node=document.createElement("button");node.type="button";node.className="look";
+    node.textContent=item[0];node.dataset.look=index;node.setAttribute("aria-pressed","false");node.style.setProperty("--look-bg",item[2]);
+    node.addEventListener("click",()=>setLook(activeLook===index?-1:index));$("looks").append(node);
+  }
+  function setAuto(value){
+    auto=value;
+    $("auto").setAttribute("aria-pressed",String(auto));$("manual").setAttribute("aria-pressed",String(!auto));
+    setStatus(auto?"Auto uses proGen’s product direction.":"Manual uses the cinematic direction; generation still starts only when you press Generate.");queueQuote();
+  }
+  async function start(){
+    if(pending || quoteBusy || !quoted || quoted.key!==JSON.stringify(brief()))return;
+    try{
+      if(!globalThis.crypto?.randomUUID)throw new Error("Open Studio in a secure browser context to generate.");
+      pending=C.prepare(brief(),quoted.data,media==="video"?ref:null,crypto.randomUUID());
+      await runJob();
+    }catch(error){setStatus(error.message);}
+  }
+  function renderResponse(result,entry){
+    entry.simulated=result.kind==="simulation";entry.url=result.url;
+    if(result.kind==="asset"){selected=entry;setVisual({type:entry.media,url:entry.url,label:"Generated "+entry.media});}
+    else {defaultVisual();selected=entry;$("canvas-label").textContent="Simulation complete · reference shown";}
+  }
+  async function runJob(){
+    const job=pending;
+    if(!job || job.inFlight)return;
+    resumeLocked=false;setStatus("Preparing existing request…");redrawControls();
+    try{
+      const response=await C.follow({request,job,notify:setStatus,pause:()=>wait(previewMode?300:2200)});
+      switch(response.kind){
+        case "simulation":
+        case "asset":{
+          const entry={media:job.body.media,title:response.kind==="simulation"?"Simulated "+job.body.media:"Generated "+job.body.media,prompt:job.body.prompt,id:job.id,mark:response.kind==="simulation"?"◇":"◈",background:"#272727"};
+          renderResponse(response,entry);gallery=[entry,...gallery.filter(i=>i.id!==job.id)];
+          filterGallery(entry.media);pending=null;
+          setStatus(response.kind==="simulation"?"Simulation complete. No provider render was started.":"Result ready. "+(typeof response.credits==="number"?response.credits+" tokens settled.":""));
+          break;
+        }
+        case "failed":pending=null;setStatus("Generation failed. No new job was started for you.");break;
+        case "waiting":resumeLocked=true;setStatus(response.unknown?"Provider status is uncertain. Check this same request later.":"This request is still running. Resume to check the same job.");break;
+      }
+    }catch(err){
+      if(err.status===409 && !job.id && /token price|quote/i.test(err.message)){
+        pending=null;queueQuote();setStatus("The price changed. Review the new quote before submitting.");
+      }else if(!job.id && [400,401,402,403,413,422].includes(err.status)){
+        pending=null;setStatus(err.status===401?"Sign in to Studio, then try again.":err.message);
+      }else{
+        resumeLocked=true;setStatus((err.message||"Connection interrupted.")+" Resume to check this same request.");
+      }
+    }finally{redrawControls();await balance();}
+  }
+  async function refreshResult(entry=selected){
+    if(!entry?.id || entry.simulated)return;
+    try{renderResponse(await C.resultFor(request,entry.id),entry);setStatus("Playback refreshed for the existing result.");}
+    catch(error){setStatus(error.message);}
+  }
+  function card(entry){
+    const element=document.createElement("article");element.className="card";
+    const visual=document.createElement("button");visual.type="button";visual.className="card-visual";
+    visual.style.setProperty("--card-bg",entry.background);visual.setAttribute("aria-label",entry.id?"Open "+entry.title:"Use "+entry.title+" prompt");
+    const mark=document.createElement("span");mark.textContent=entry.mark;mark.className="card-mark";mark.setAttribute("aria-hidden","true");
+    const badge=document.createElement("span");badge.className="badge";badge.textContent=entry.simulated?"Simulation":entry.id?"Open result":"Reference";
+    visual.append(mark,badge);
+    visual.addEventListener("click",async()=>{
+      if(pending)return;
+      setMode(entry.media);
+      if(entry.id){
+        if(entry.simulated){defaultVisual();selected=entry;$("canvas-label").textContent="Simulation complete · reference shown";setStatus("This was a simulation, not a generated media asset.");}
+        else await refreshResult(entry);
+      }else{$("prompt").value=entry.prompt;queueQuote();$("prompt").focus();setStatus("Reference prompt loaded. Edit it or press Generate.");}
+    });
+    const meta=document.createElement("span");meta.className="card-meta";meta.textContent=entry.title;
+    const prompt=document.createElement("p");prompt.textContent=entry.prompt;
+    const copy=document.createElement("button");copy.type="button";copy.className="secondary";copy.textContent="Copy prompt";
+    copy.addEventListener("click",async()=>{
+      try{await navigator.clipboard.writeText(entry.prompt);copy.textContent="Copied!";setTimeout(()=>{copy.textContent="Copy prompt";},1000);}
+      catch{setStatus("Clipboard unavailable. Select the prompt text to copy.");}
+    });
+    element.append(visual,meta,prompt,copy);return element;
+  }
+  function filterGallery(value){
+    filter=value;
+    for(const button of all("[data-filter]")) button.setAttribute("aria-pressed",button.dataset.filter===filter);
+    $("gallery-grid").replaceChildren(...[...gallery,...templates].filter(en=>en.media===filter).map(card));
+  }
+  function dialog(title,body){
+    $("dialog-title").textContent=title;$("dialog-content").textContent=body;$("info-dialog").showModal();
+  }
+  for(const c of all("[data-generate]"))c.addEventListener("click",start);
+  for(const c of all("[data-mode]"))c.addEventListener("click",()=>setMode(c.dataset.mode));
+  for(const c of all("[data-filter]"))c.addEventListener("click",()=>filterGallery(c.dataset.filter));
+  for(const id of ["prompt","aspect","duration","quality"])$(id).addEventListener(id==="prompt"?"input":"change",()=>{updateAspect();queueQuote();});
+  $("auto").addEventListener("click",()=>setAuto(true));$("manual").addEventListener("click",()=>setAuto(false));
+  $("retry").addEventListener("click",runJob);$("refresh-result").addEventListener("click",()=>refreshResult());
+  $("play").addEventListener("click",play);$("previous").addEventListener("click",()=>seek(0));$("next").addEventListener("click",()=>seek($("scrub").max));
+  $("scrub").addEventListener("input",e=>seek(e.target.value));
+  $("split").addEventListener("click",()=>{
+    const p=Math.round(currentTime*100)/100;
+    if(p<=0 || p>=Number($("scrub").max)){setStatus("Move the playhead inside the clip first.");return;}
+    if(!markers.includes(p)){markers.push(p);markers.sort((a,b)=>a-b);editMarkers();}
+    setStatus("Split marker set at "+p.toFixed(2)+" seconds.");
+  });
+  $("ref-file").addEventListener("change",e=>{
+    ref=e.target.files[0]||null;
+    if(ref && (!["image/jpeg","image/png"].includes(ref.type)||ref.size>5*1024*1024||ref.size===0)){
+      ref=null;e.target.value="";setStatus("Pick a JPEG or PNG up to 5 MB.");
+    }else if(ref){setStatus("Reference attached for the next video request.");}
+    $("ref-name").textContent=ref?.name||"Add reference image";$("clear-ref").hidden=!ref;
+  });
+  $("clear-ref").addEventListener("click",()=>{ref=null;$("ref-file").value="";$("ref-name").textContent="Add reference image";$("clear-ref").hidden=true;});
+  $("media-file").addEventListener("change",e=>{
+    const file=e.target.files[0];
+    if(!file||!/^image\/|^video\//.test(file.type))return;
+    if(mediaObjectURL)URL.revokeObjectURL(mediaObjectURL);
+    mediaObjectURL=URL.createObjectURL(file);selected=null;
+    const type=file.type.startsWith("video/")?"video":"image";
+    if(!pending&&media!==type)setMode(type);
+    setVisual({type,url:mediaObjectURL,label:"Imported · "+file.name});
+    setStatus("Media imported locally. Not uploaded or added to your account.");
+  });
+  $("audio-file").addEventListener("change",e=>{
+    const file=e.target.files[0];if(!file||!file.type.startsWith("audio/"))return;
+    if(audioElement)audioElement.pause();if(audioURL)URL.revokeObjectURL(audioURL);
+    audioURL=URL.createObjectURL(file);audioElement=new Audio(audioURL);$("audio-label").textContent=file.name;
+    updateTransforms();setStatus("Audio added locally to the preview track.");
+  });
+  $("reset").addEventListener("click",()=>{for(const [id,,,,,value] of sliders){styles[id].value=value;styles[id].dispatchEvent(new Event("input"));}setLook(-1);});
+  $("export").addEventListener("click",()=>{
+    const project={format:"progen-studio-project",version:1,media,prompt:$("prompt").value,aspect:$("aspect").value,
+      duration:Number($("scrub").max),markers:[...markers],transform:Object.fromEntries(sliders.map(([id])=>[id,Number(styles[id].value)])),
+      look:looks[activeLook]?.[0]||null,audioName:$("audio-file").files[0]?.name||null,
+      note:"Project settings only; media and temporary URLs are not included."};
+    const href=URL.createObjectURL(new Blob([JSON.stringify(project,null,2)],{type:"application/json"}));
+    const link=document.createElement("a");link.href=href;link.download="progen-studio-project.json";link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+    setStatus("Project settings exported. No media was uploaded.");
+  });
+  $("jump-library").addEventListener("click",()=>$("gallery").scrollIntoView({block:"start"}));
+  $("jump-settings").addEventListener("click",()=>$("quality").focus());
+  $("notices").addEventListener("click",()=>dialog("Studio notifications",$("status").textContent));
+  $("profile").addEventListener("click",()=>dialog("Your Studio session",previewMode?"Owner-only design preview. No account data or real wallet is connected.":$("balance").textContent));
+  if(previewMode){
+    $("mode-banner").textContent="PRIVATE REVIEW · Simulated generation and wallet. No production connection.";
+    const note=document.createElement("div");note.className="mode-note";note.textContent="Private review · No provider calls";
+    document.querySelector(".top").after(note);
+  }
+  defaultVisual();setMode("video");refreshQuote();balance();
+})();
+</script>
+</body>
+</html>

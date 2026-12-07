@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>proGen Studio · Creative Workspace</title>
+<style>/*STUDIO_CSS*/</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" aria-label="proGen home"><span class="brandmark" aria-hidden="true">◈</span><b>proGen</b><small>STUDIO</small></a>
+  <div class="top-actions"><span class="workspace-tag">Creative Studio</span><button id="notices" class="icon-button" type="button" aria-label="Studio notifications" title="Notifications">♧</button><button id="profile" class="avatar" type="button" title="Account" aria-label="Account">P</button></div>
+</header>
+<div class="workspace">
+ <nav class="rail" aria-label="Studio modes">
+   <button type="button" class="rail-btn" data-mode="video" aria-pressed="true" title="Video Studio" aria-label="Video Studio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></button>
+   <button type="button" class="rail-btn" data-mode="image" aria-pressed="false" title="Image Studio" aria-label="Image Studio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 6-5 4 3 3-4 4 6"/></svg></button>
+   <button type="button" class="rail-btn" id="jump-library" title="Gallery" aria-label="Go to gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg></button>
+   <button type="button" class="rail-btn" id="jump-settings" title="Settings" aria-label="Go to settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+ </nav>
+ <aside class="controls" aria-labelledby="mode-heading">
+   <span class="eyebrow">01 / CREATE</span><h1 id="mode-heading">Video</h1>
+   <p class="muted intro">Describe the shot you want to make.</p>
+   <label for="prompt">Prompt</label>
+   <textarea id="prompt" maxlength="2000" placeholder="A slow camera move around floating sunglasses, with a clean edge light and a seamless dark backdrop…"></textarea>
+   <button class="generate" data-generate type="button" disabled>Generate</button>
+   <div id="reference-controls"><label class="file-button" for="ref-file">＋ <span id="ref-name">Add reference image</span></label><input id="ref-file" type="file" accept="image/jpeg,image/png"><button type="button" id="clear-ref" class="ghost" hidden>Remove reference</button></div>
+   <div class="field-stack">
+      <label for="model">Model</label><select id="model"><option>Automatic · selected by proGen</option></select>
+      <div id="duration-controls"><label for="duration">Duration</label><select id="duration"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option></select></div>
+      <label for="aspect">Aspect ratio</label><select id="aspect"><option value="16:9">16:9 · Widescreen</option><option value="9:16">9:16 · Vertical</option><option value="1:1">1:1 · Square</option></select>
+      <label for="quality">Quality</label><select id="quality"><option value="standard">Standard</option><option value="preview">Preview</option><option value="hd">HD preference</option></select>
+   </div>
+   <div class="plan"><span class="eyebrow">PLAN &amp; USAGE</span><p id="quote" class="muted" aria-live="polite">Checking session…</p><p id="balance" class="muted">Wallet not loaded.</p></div>
+ </aside>
+ <main class="stage" aria-label="Preview and timeline">
+   <div class="stage-header"><div><span class="eyebrow">02 / PREVIEW</span><h2>Preview</h2></div><span class="soft-pill" id="model-badge">Auto · proGen</span></div>
+   <div class="canvas" id="canvas">
+     <div class="ambient"></div>
+     <div id="visual" class="visual">
+       <svg id="sample-art" viewBox="0 0 720 360" role="img" aria-label="Floating sunglasses against a dark backdrop">
+         <defs><linearGradient id="rim" x2=".8" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#e6e9ec"/><stop offset=".33" stop-color="#858a90"/><stop offset=".64" stop-color="#131517"/><stop offset="1" stop-color="#8e9499"/></linearGradient><linearGradient id="lens" x2=".25" y2="1"><stop stop-color="#6e7680"/><stop offset=".29" stop-color="#252930"/><stop offset=".85" stop-color="#08090c"/></linearGradient><filter id="shade"><feDropShadow dx="6" dy="14" stdDeviation="16" flood-color="#030303" flood-opacity=".93"/></filter></defs>
+         <g transform="translate(44,64) rotate(-8 320 105)" filter="url(#shade)">
+          <path d="M72 91 181 55 518 85 592 128 578 136 501 105 180 75 74 110Z" fill="#383d41" stroke="#8f959a" stroke-width="4"/>
+          <path d="M64 90C113 56 213 64 286 82L306 101C317 93 340 94 354 99L378 81C440 63 546 64 595 91L593 122 573 130C547 224 454 230 402 206 375 194 360 166 357 128 346 115 319 115 309 129 305 171 291 194 262 208 193 237 110 214 87 131L66 123Z" fill="url(#rim)" stroke="#d0d4d6" stroke-width="3"/>
+          <path d="M94 101C138 80 225 83 278 97 299 107 283 158 269 181 245 210 185 212 146 192 114 177 103 141 94 101ZM381 105C422 83 522 80 564 100 555 147 545 174 512 192 480 210 426 211 403 190 386 174 372 123 381 105Z" fill="url(#lens)" stroke="#0b0b0d" stroke-width="5"/>
+          <path d="M105 116C160 96 226 94 274 104M389 117C448 91 518 93 552 104" fill="none" stroke="#ddd" stroke-opacity=".42" stroke-width="2"/>
+         </g>
+       </svg>
+     </div>
+     <span id="canvas-label" class="canvas-label">Reference · floating eyewear</span>
+   </div>
+   <div class="stage-footer"><div class="segmented" aria-label="Prompt controls"><button id="auto" type="button" aria-pressed="true">Auto</button><button id="manual" type="button" aria-pressed="false">Manual</button></div><button class="secondary" type="button" id="retry" hidden>Resume existing request</button><button class="secondary" data-generate type="button" disabled>Generate</button></div>
+   <div class="status-line"><p id="status" role="status" aria-live="polite">Ready for a prompt.</p><button id="refresh-result" class="ghost" type="button" hidden>Refresh playback</button></div>
+   <section class="timeline" id="timeline" aria-label="Editing timeline">
+     <div class="playback"><button id="previous" type="button" aria-label="Start of clip" title="Start of clip">|◀</button><button id="play" type="button" aria-label="Play preview">▶</button><button id="next" type="button" aria-label="End of clip" title="End of clip">▶|</button><output id="position">0:00</output><input id="scrub" aria-label="Playhead" type="range" min="0" max="5" step=".01" value="0"></div>
+     <div class="timeline-heading"><span class="eyebrow">TIMELINE</span><button id="split" class="ghost" type="button">Add split marker</button></div>
+     <div class="track-row"><span>Video</span><div class="track" id="track-video"></div></div>
+     <div class="track-row"><label for="audio-file">Audio / Mic</label><input id="audio-file" type="file" accept="audio/*"><div class="track audio-track" id="track-audio"><label for="audio-file" id="audio-label">＋ Add audio</label></div></div>
+   </section>
+ </main>
+ <aside class="inspector" aria-labelledby="inspector-title">
+   <span class="eyebrow">03 / EDIT</span><h2 id="inspector-title">Inspector</h2>
+   <div class="asset-actions"><label for="media-file" class="secondary">Import media</label><input id="media-file" type="file" accept="image/*,video/*"><button id="export" type="button" class="secondary">Export project</button></div>
+   <div class="inspector-heading"><h3>Transform</h3><button id="reset" type="button" class="ghost">Reset</button></div>
+   <div id="transforms"></div>
+   <div class="inspector-heading"><h3>Explore</h3><span class="muted">Looks</span></div>
+   <div id="looks" class="looks"></div>
+ </aside>
+</div>
+<section id="gallery" class="gallery" aria-labelledby="gallery-title">
+ <div class="gallery-heading"><div><span class="eyebrow">04 / LIBRARY</span><h2 id="gallery-title">Generated media</h2><p class="muted">Session results and reference prompts. Reference examples aren’t model outputs.</p></div>
+ <div class="segmented" aria-label="Filter gallery"><button type="button" data-filter="video" aria-pressed="true">Videos</button><button type="button" data-filter="image" aria-pressed="false">Images</button></div></div>
+ <div id="gallery-grid" class="gallery-grid"></div>
+</section>
+<dialog id="info-dialog"><h2 id="dialog-title"></h2><p id="dialog-content"></p><form method="dialog"><button class="secondary">Close</button></form></dialog>
+<div id="mode-banner" role="note"></div>
+<script nonce="%%NONCE%%">/*STUDIO_JS*/</script>
+</body>
+</html>
